@@ -1,0 +1,19 @@
+[package]
+name = "docket"
+version = "0.1.0"
+description = "Docket — desktop control panel for coding agents"
+authors = ["Mustafa Arıkan"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "docket_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
