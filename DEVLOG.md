@@ -4,7 +4,7 @@
 
 - Ürün adı **Docket** oldu: yerel klasör `C:\Users\Mustafa\docket`, npm paketi `docket`, Rust paketi/kütüphanesi `docket` / `docket_lib`, Tauri ürün adı `Docket`, kimlik `dev.mustafarikan.docket`.
 - Arayüzde marka `DOCKET`, localStorage anahtarları `docket.*`, tepsi kimliği `docket-tray`, CI artefaktı `docket-*` oldu.
-- GitHub deposu hâlâ `MustafArikan/nobet`; **Settings → Rename** ile `docket` yapılmalı. GitHub eski URL'leri yönlendirir; depo adı commit geçmişini etkilemez.
+- GitHub deposu `MustafArikan/Docket` (private) olarak açıldı. İlk commit `77aa4c3` `main` dalına push edildi; `main` artık `origin/main`'i takip ediyor.
 - npm ve crates.io'da `docket` adı alınmış. GitHub Releases ile dağıtımda sorun yok; npm/crates yayını için `docket-app` gibi bir ad gerekir.
 - Yeni release `dist/Docket.exe` olarak üretildi; eski `NOBET.exe` kopyaları geçersiz. Masaüstü kopyası `C:\Users\Mustafa\Desktop\Docket.exe`; eski masaüstü ikilisi kaldırıldı.
 - Doğrulama: JS 8/8, Rust 11/11, Chromium verify 400/416/420 px geçti; `shoot` dört görseli yeniledi. Release 8.8 MB, PE subsystem 2. Gerçek exe başlığı `Docket - ajan kontrol paneli`, gerçek pencere görüntüsü `artifacts/app-window-docket.png`.
@@ -24,7 +24,7 @@
 - Çalışma klasörü: `C:\Users\Mustafa\docket`.
 - Kullanıcının verdiği plan: `docs/Docket_Widget_Gelistirme_Plani.md`. İlk oturum hedefi yalnızca 1. iş paketi; canlı sağlayıcılara henüz geçilmedi.
 - Kaynak mockup: `C:\Users\Mustafa\Desktop\kota-widget-mockup`. Kaynaklar değiştirilmedi; arayüz `ui/`, dört görsel referans `tests/references/` altına kopyalandı.
-- Private GitHub deposu: `https://github.com/MustafArikan/nobet` (15 Kasım'da ürün adı Docket oldu; depo henüz yeniden adlandırılmadı). Kullanıcı oluşturdu, API ile private olduğu doğrulandı. Sandbox `.git/config` yazımını engelledi; commit/push henüz yapılmadı. İlk gönderim komutları README'de.
+- Private GitHub deposu `https://github.com/MustafArikan/nobet` olarak açıldı; 15 Kasım'da ürün adı Docket oldu ve depo `MustafArikan/Docket` adresine taşındı. İlk commit `77aa4c3` push edildi; `main` `origin/main`'i takip ediyor.
 - Rust 1.100.0, Node 22.23.2, Tauri CLI 2.12.4 / Rust Tauri 2.12.5. Kullanıcı Rust, C++ Build Tools/MSVC + SDK ve npm/Cargo bağımlılıklarını kurdu. İlk `link.exe` hatası çözüldü.
 
 ### Yapılanlar
@@ -66,5 +66,5 @@
 1. Bu notu ve `docs/desktop-validation.md` dosyasını oku. Kullanıcı son isteklerin tamamlanmasını, masaüstüne exe eklenmesini ve bugünlük durulmasını istedi.
 2. Masaüstü/release uygulamasında pin ile sürükleme kilidi, konum korunması, Üstte göster, ilk açılış görünürlüğü, tema/opaklık ve sessiz yenilemeyi kullanıcıyla doğrula. Geliştirme sürümü açıksa tepsiden Çıkış ile kapatıp release sürümünü aç; tek örnek eklentisi aksi halde eski süreci öne getirir.
 3. Native pin/topmost/konum tercihlerinin yeniden başlatmada sıfırlandığını unutma; kalıcılık 2. iş paketinin işi.
-4. GitHub ilk commit/push ve CI; ardından gerçek Linux Wayland erişilebilirlik kapısı. Kabul geçmeden veri entegrasyonlarını tamamlanmış sayma.
+4. GitHub ilk commit/push tamam; CI sonucunu kontrol et. Ardından gerçek Linux Wayland erişilebilirlik kapısı. Kabul geçmeden veri entegrasyonlarını tamamlanmış sayma.
 5. Sonraki plan: demo/canlı ayrımı ve kalıcılık → Codex `account/rateLimits/read` → gerçek oturum/token → OpenCode izin/compact. ChatGPT sohbet mesaj limiti ile Codex kotasını karıştırma. Bilinmeyen değer tahmin edilmez.

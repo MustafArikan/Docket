@@ -69,16 +69,15 @@ CI, Windows NSIS ve Ubuntu `.deb` derlemelerini ayrı işletim sistemlerinde tan
 
 [Ürün kapsamı](PRODUCT.md) · [Orijinal geliştirme planı](docs/Docket_Widget_Gelistirme_Plani.md) · [Bu oturumun uygulama planı](docs/superpowers/plans/2026-11-14-widget-shell.md)
 
-## GitHub'a ilk gönderim
+## GitHub
 
-Depo adı **Docket** olacak. GitHub'daki mevcut private depoyu (`MustafArikan/nobet`) **Settings → Rename** ile `docket` yapın; GitHub eski URL'leri yeni adrese yönlendirir. Depo adı yerel klasör adından bağımsızdır, commit geçmişi etkilenmez. Yerel sandbox `.git/config` yazımına izin vermediğinden commit/push henüz yapılmadı. Kendi terminalinizde, test sonucunu kontrol ettikten sonra:
+Depo: [MustafArikan/Docket](https://github.com/MustafArikan/Docket) (private). İlk commit `77aa4c3` `main` dalına gönderildi; yerel `main` dalı `origin/main`'i takip ediyor.
 
 ```powershell
 cd C:\Users\Mustafa\docket
 git add .
-git commit -m "feat: add Docket desktop agent panel"
-git remote add origin https://github.com/MustafArikan/docket.git
-git push -u origin main
+git commit -m "açıklayıcı mesaj"
+git push
 ```
 
 Not: npm ve crates.io'da `docket` adı başka paketler tarafından kullanılıyor. Uygulama GitHub sürümü olarak dağıtıldığı sürece bu bir engel değil; npm/crates üzerinden paket yayınlanacaksa `docket-app` gibi bir ad seçilmeli.
