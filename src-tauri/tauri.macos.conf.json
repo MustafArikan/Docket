@@ -1,0 +1,33 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Docket — ajan kontrol paneli",
+        "url": "index.html?embed=1",
+        "width": 416,
+        "height": 760,
+        "minWidth": 400,
+        "maxWidth": 420,
+        "minHeight": 320,
+        "resizable": true,
+        "maximizable": false,
+        "visible": false,
+        "center": true,
+        "decorations": false,
+        "transparent": false,
+        "shadow": false,
+        "backgroundColor": "#1c1b18"
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.icns",
+      "icons/icon.png"
+    ]
+  }
+}

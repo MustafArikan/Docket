@@ -1,6 +1,6 @@
 # Docket
 
-Ajan kontrol paneli. Windows ve Linux için 416 px masaüstü paneli. **Bu teslim yalnızca geliştirme planının 1. iş paketidir:** pencere, tepsi, sabitleme ve tek örnek. Ekrandaki kota, grafik, oturumlar ve ajan işlemleri örnektir.
+Docket, Windows, Linux ve macOS hedefleyen 416 px masaüstü ajan panelidir. Masaüstü görünümü Codex kotasını, son 24 saatin saatlik token kullanımını ve bağlı sağlayıcıların canlı oturumlarını gösterir. Tarayıcı görünümü örnek veri kullanır.
 
 Mevcut mockup `ui/` altında korunur. Normal tarayıcı girişinde tanıtım panosu, `?embed=1` ile panel görünür. Masaüstü uygulaması paneli doğrudan açar. Ayrı bir ön yüz derleyicisi veya sunucu kurulumu gerekmez.
 
@@ -25,27 +25,54 @@ npm.cmd run tauri build -- --bundles nsis
 
 Çıktı: `src-tauri/target/release/bundle/nsis/`.
 
-## Ubuntu 24.04
+## Linux paketleri
+
+CI, Linux x86_64 için üç paket hedefler. Dağıtım ve masaüstü doğrulaması [kabul matrisinde](docs/desktop-validation.md) izlenir.
+
+| Dağıtım | Paket |
+|---|---|
+| Ubuntu 24.04+, Debian 13+, güncel Linux Mint ve Pop!_OS | `.deb`, `sudo apt install ./docket.deb` |
+| Güncel Fedora | `.rpm`, `sudo dnf install ./docket.rpm` |
+| Güncel Arch, Manjaro ve openSUSE Tumbleweed | AppImage, dosyaya çalıştırma izni verip aç |
+
+Komutlarda indirdiğin dosyanın adını kullan. AppImage FUSE nedeniyle açılamazsa `./Docket.AppImage --appimage-extract-and-run` ile çalıştır. CI tabanı Ubuntu 24.04 olduğu için eski dağıtımların çalışma zamanı uyumluluğu ayrıca doğrulanmalı.
+
+### Ubuntu 24.04 üzerinde kaynak koddan derleme
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libdbus-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
 npm ci
 cargo test --manifest-path src-tauri/Cargo.toml
 npm run tauri dev
-npm run tauri build -- --bundles deb
+npm run tauri build -- --bundles deb,rpm,appimage
 ```
 
 Node.js 22+ ve Rust stable ayrıca kurulu olmalıdır. `.deb` dosyası `src-tauri/target/release/bundle/deb/` altına yazılır. GNOME'da tepsi göstergesi bulunmayabilir; uygulamayı menüden yeniden açmak aynı paneli gösterir. Wayland'da pencere konumunu masaüstü yöneticisi belirleyebilir.
 
+## macOS kurulumu
+
+Node.js 22+, Rust stable ve Xcode Command Line Tools gerekir. Uygulamayı geliştirme modunda açmak için `npm ci` ve `npm run tauri dev` çalıştır. DMG üretmek için `npm run tauri build -- --bundles dmg` kullan. macOS paneli opaktır ve Dock simgesinden geri açılabilir.
+
+## Sağlayıcı bağlantıları
+
+- **Codex:** Linux ve macOS’ta Docket yerel App Server kontrol soketini otomatik bulur. Sunucunun yüklü ana oturumlarını gösterir ve çalışan oturumların desteklenen izin isteklerine otomatik abone olur. Her izin kendi oturumu altında yanıtlanır. Boşta olan oturumda Compact işlemi kullanılabilir. Sunucunun oturumu bellekten çıkarması gecikirse kapanan oturum kısa süre listede kalabilir.
+- **OpenCode:** OpenCode 2.4.2’de [TUI eklentisi](integrations/opencode/README.md), aynı yerel servisi kullanan her terminalin ekrandaki sohbetini boşta da gösterir. Model adı ve izinler servisten okunur. Adres değişirse `live-providers.json` dosyasındaki `openCodeUrl` alanını güncelle. Fedora’da dosya `~/.config/dev.mustafarikan.docket/` altında bulunur. Güncel adresi `opencode service status` verir.
+- **Claude Code:** `claude agents --json` destekleyen sürümlerde çalışan ve boşta olan açık oturumlar okunur. Buradan izin ve Compact işlemi henüz desteklenmiyor.
+- **Gemini CLI ve Antigravity:** Canlı oturum entegrasyonu henüz yok.
+
+## Codex kullanımı
+
+Codex CLI'ı kur ve kendi istemcisinden hesabına giriş yap. Docket kota için Codex app-server kullanır. Saatlik grafik, Codex oturum kayıtlarındaki token sayaçlarından beslenir. Standart Codex dizini veya `CODEX_HOME` kullanılır. Grafik tüm modelleri veya seçilen modelin kullanımını gösterir. Veri alınamayan saat grafikte ayrı görünür.
+
 ## Davranış
 
 - **Sabitle:** konum/sürükleme ve boyutlandırma kilitlenir; odak başka uygulamaya geçtiğinde panel açık kalır. Yeniden gösterme görünür konum/boyutu değiştirmez. Bu aşamada sabitleme yeniden başlatmada sıfırlanır.
-- **Üstte göster:** Ayarlar içindeki ayrı seçenek, Windows'ta diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. Linux'ta doğrulanana kadar devre dışıdır.
-- **Görünüm:** Windows çerçevesi yoktur; üstteki DOCKET alanından sürüklenir. Varsayılan panel yarı saydamdır. Ayarlar içindeki Opak panel ve Aydınlık tema tercihleri yeniden açılışta korunur.
+- **Üstte göster:** Ayarlar içindeki ayrı seçenek, Windows'ta diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. Kontrol Windows'ta sunulur.
+- **Görünüm:** Windows çerçevesi yoktur; üstteki DOCKET alanından sürüklenir. Windows ve Linux'ta varsayılan panel yarı saydamdır. Ayarlar içindeki Opak panel ve Aydınlık tema tercihleri yeniden açılışta korunur.
 - **Kaydırma:** sağ kaydırma çubuğu gizlidir; tekerlek ve klavye ile kaydırma korunur.
-- **Yenileme:** her 60 saniyede sessizce yenilenir; manuel düğme korunur. Henüz canlı veri sağlayıcısı bağlı değildir.
-- **Serbest panel:** odak kaybında gizlenir.
+- **Yenileme:** ilk açılışta ve her 60 saniyede Codex verisi okunur. Manuel yenileme düğmesi de aynı okumayı başlatır.
+- **Serbest panel:** odak kaybında gizlenir. Linux Wayland oturumlarında Gizle, Escape veya pencereyi kapatma ile saklanır.
 - **Kapat / Gizle:** paneli gizler; uygulamayı sonlandırmaz.
 - **Çıkış:** tepsi menüsünden veya Ayarlar içinden uygulamayı kapatır.
 - **Escape:** önce açık oturum menüsünü/ayarları kapatır; açık menü yoksa paneli gizler.
@@ -67,7 +94,7 @@ Test tarayıcısı yalnızca proje dosyalarını sunan loopback sunucusunu kulla
 
 CI, Windows NSIS ve Ubuntu `.deb` derlemelerini ayrı işletim sistemlerinde tanımlar. CI derlemesi, gerçek tepsi/Wayland testi yerine geçmez. [Masaüstü kabul kaydı](docs/desktop-validation.md) tamamlanmadan 1. iş paketi kabul edilmiş sayılmaz ve veri bağlantılarına geçilmez.
 
-[Ürün kapsamı](PRODUCT.md) · [Orijinal geliştirme planı](docs/Docket_Widget_Gelistirme_Plani.md) · [Bu oturumun uygulama planı](docs/superpowers/plans/2026-11-14-widget-shell.md)
+[Ürün kapsamı](PRODUCT.md) · [Orijinal geliştirme planı](docs/Docket_Widget_Gelistirme_Plani.md) · [Çoklu platform ve canlı Codex planı](docs/superpowers/plans/2026-11-26-cross-platform-codex.md) · [Canlı sağlayıcı bağlantıları planı](docs/superpowers/plans/2026-11-26-live-providers.md)
 
 ## GitHub
 

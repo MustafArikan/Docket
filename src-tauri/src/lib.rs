@@ -1,17 +1,29 @@
+mod codex_live;
 mod geometry;
+mod live;
+mod opencode;
 mod state;
+mod usage;
 mod widget;
 
 use state::WidgetState;
 use tauri::Manager;
 
 pub fn run() {
+    let keep_open_on_blur =
+        cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             widget::report(widget::show_widget(app));
         }))
         .manage(WidgetState::default())
         .invoke_handler(tauri::generate_handler![
+            usage::get_codex_usage,
+            live::get_live_provider_state,
+            live::get_live_provider_settings,
+            live::set_live_provider_settings,
+            live::answer_live_approval,
+            live::compact_live_session,
             widget::get_window_state,
             widget::set_pinned,
             widget::set_always_on_top,
@@ -19,25 +31,38 @@ pub fn run() {
             widget::quit_widget
         ])
         .setup(|app| {
+            app.manage(live::LiveProviders::load(app.handle()));
             if widget::create_tray(app.handle()).is_err() {
                 // A missing tray must not strand the window on GNOME/Wayland.
-                eprintln!("Docket: tepsi kullanılamıyor; uygulama başlatıcıdan yeniden açılabilir.");
+                eprintln!(
+                    "Docket: tepsi kullanılamıyor; uygulama başlatıcıdan yeniden açılabilir."
+                );
             }
             widget::show_widget(app.handle())?;
             Ok(())
         })
-        .on_window_event(|window, event| match event {
+        .on_window_event(move |window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 widget::report(window.hide());
             }
             tauri::WindowEvent::Focused(focused) => {
-                if window.state::<WidgetState>().focus_changed(*focused) {
+                if window.state::<WidgetState>().focus_changed(*focused) && !keep_open_on_blur {
                     widget::report(window.hide());
                 }
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("Docket başlatılamadı");
+        .build(tauri::generate_context!())
+        .expect("Docket başlatılamadı")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = _event
+            {
+                widget::report(widget::show_widget(_app));
+            }
+        });
 }

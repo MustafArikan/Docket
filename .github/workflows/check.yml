@@ -15,9 +15,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            bundle: nsis
+            bundles: nsis
           - os: ubuntu-24.04
-            bundle: deb
+            bundles: deb,rpm,appimage
+          - os: macos-latest
+            bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,14 +32,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libdbus-1-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
       - run: npm ci
       - run: npm test
       - run: npm run verify
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri build -- --bundles ${{ matrix.bundle }} --ci
+      - run: npm run tauri build -- --bundles ${{ matrix.bundles }} --ci
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
       - uses: actions/upload-artifact@v4
         with:
-          name: docket-${{ matrix.bundle }}
-          path: src-tauri/target/release/bundle/${{ matrix.bundle }}/*
+          name: docket-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error

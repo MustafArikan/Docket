@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" data-palette="signal">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Docket — ajan kontrol paneli</title>
+  <script src="boot.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,6 +27,22 @@
     </symbol>
     <symbol id="i-more" viewBox="0 0 24 24">
       <circle cx="5" cy="12" r="1.1"></circle><circle cx="12" cy="12" r="1.1"></circle><circle cx="19" cy="12" r="1.1"></circle>
+    </symbol>
+    <symbol id="i-codex" viewBox="0 0 24 24">
+      <path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8a5 5 0 0 1-.5 10Z"></path>
+      <path d="m9 11 2 2-2 2m4 0h3"></path>
+    </symbol>
+    <symbol id="i-opencode" viewBox="0 0 24 24">
+      <path d="M6 7h12v14H6zM9.5 11h5v6h-5z" fill="currentColor" fill-rule="evenodd" stroke="none"></path>
+    </symbol>
+    <symbol id="i-claude" viewBox="0 0 24 24">
+      <path d="m12 3-.5 18M7 4l10 16M4 7l16 10M3 12l18 .5M4 17l16-10M7 20 17 4"></path>
+    </symbol>
+    <symbol id="i-gemini" viewBox="0 0 24 24">
+      <path d="M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10Z" fill="currentColor" stroke="none"></path>
+    </symbol>
+    <symbol id="i-antigravity" viewBox="0 0 24 24">
+      <path d="M3 18C6 18 6 6 12 6s6 12 9 12" stroke-width="3"></path>
     </symbol>
     <symbol id="i-link" viewBox="0 0 24 24">
       <path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11.6 6.7"></path>
@@ -73,7 +90,7 @@
             </span>
           </div>
           <div class="topbar-tools">
-            <span class="mock-chip">temsili</span>
+            <span class="mock-chip" data-demo-only>temsili</span>
             <time class="clock" data-clock datetime="2026-11-14T12:58">14 Kas · 12:58</time>
             <button class="icon-btn" type="button" data-action="refresh" aria-label="Verileri yenile" title="Yenile">
               <svg class="icon"><use href="#i-refresh"></use></svg>
@@ -87,9 +104,9 @@
           </div>
         </header>
 
-        <p class="demo-notice">Örnek veri · ajan işlemleri simülasyondur.</p>
+        <p class="demo-notice" data-demo-only>Örnek veri · ajan işlemleri simülasyondur.</p>
 
-        <section class="quota" aria-labelledby="quotaHeading">
+        <section class="quota" aria-labelledby="quotaHeading" data-demo-only>
           <div class="section-bar">
             <h2 class="section-title" id="quotaHeading">Kalan kota</h2>
             <span class="section-meta">abonelik · sıfırlanma</span>
@@ -122,22 +139,34 @@
           </div>
         </section>
 
+        <section class="quota" aria-labelledby="liveQuotaHeading" data-desktop-only hidden>
+          <div class="section-bar">
+            <h2 class="section-title" id="liveQuotaHeading">Codex kotası</h2>
+          </div>
+          <div class="quota-grid" id="liveQuota" hidden></div>
+          <p class="source-status" id="quotaStatus" role="status">Kota okunuyor…</p>
+        </section>
+
         <section class="chart-section" id="chartSection" aria-labelledby="chartHeading">
           <div class="section-bar chart-bar">
             <button class="chart-toggle" type="button" id="chartToggle" aria-expanded="true" aria-controls="chartBody">
               <h2 class="section-title" id="chartHeading">Token hareketi</h2>
               <svg class="icon chevron"><use href="#i-chevron"></use></svg>
             </button>
-            <div class="tabs" role="tablist" aria-label="Zaman aralığı">
+            <select id="chartModel" aria-label="Token modeli" data-desktop-only hidden>
+              <option value="">Tüm modeller</option>
+            </select>
+            <div class="tabs" role="tablist" aria-label="Zaman aralığı" data-demo-only>
               <button class="tab is-active" type="button" role="tab" aria-selected="true" data-range="24h">24s</button>
               <button class="tab" type="button" role="tab" aria-selected="false" data-range="7g">7g</button>
               <button class="tab" type="button" role="tab" aria-selected="false" data-range="30g">30g</button>
             </div>
           </div>
           <div class="chart-body" id="chartBody">
+            <p class="source-status" id="usageStatus" role="status" data-desktop-only hidden>Kullanım okunuyor…</p>
             <div class="chart-kpi">
               <div class="kpi-main"><strong id="chartTotal">12,4M</strong><span id="chartTotalLabel">token · son 24s</span></div>
-              <div class="kpi-delta" id="chartDelta">
+              <div class="kpi-delta" id="chartDelta" data-demo-only>
                 <svg class="icon"><use href="#i-arrow-up"></use></svg><span>%18</span><span class="delta-note">düne göre</span>
               </div>
             </div>
@@ -148,7 +177,7 @@
               </div>
               <div class="chart-tip" id="chartTip" role="tooltip" hidden></div>
             </div>
-            <div class="legend">
+            <div class="legend" data-demo-only>
               <span class="legend-item"><i class="swatch swatch-input"></i>input</span>
               <span class="legend-item"><i class="swatch swatch-output"></i>output</span>
               <span class="legend-item"><i class="swatch swatch-reason"></i>reasoning</span>
@@ -161,7 +190,15 @@
           </div>
         </section>
 
-        <section class="sessions" aria-labelledby="sessionsHeading">
+        <section class="sessions" aria-labelledby="liveSessionsHeading" data-desktop-only hidden>
+          <div class="section-bar">
+            <h2 class="section-title" id="liveSessionsHeading">Aktif oturumlar</h2>
+            <span class="section-meta" id="liveSessionCount"></span>
+          </div>
+          <p class="source-status" id="liveSessionStatus" role="status">Bağlantılar kontrol ediliyor…</p>
+          <ul class="session-groups" id="liveSessionList"></ul>
+        </section>
+        <section class="sessions" aria-labelledby="sessionsHeading" data-demo-only>
           <div class="section-bar">
             <h2 class="section-title" id="sessionsHeading">Oturumlar</h2>
             <span class="section-meta" id="sessionMeta">4 açık · 2 karar</span>
@@ -257,7 +294,7 @@
 
         </section>
 
-        <section class="decisions" id="decisions" aria-labelledby="decisionsHeading">
+        <section class="decisions" id="decisions" aria-labelledby="decisionsHeading" data-demo-only>
           <div class="section-bar">
             <h2 class="section-title" id="decisionsHeading"><span class="alert-pip" aria-hidden="true"></span>Kararlar</h2>
             <span class="section-meta" id="decisionCount">2 bekliyor</span>
@@ -308,7 +345,7 @@
           </div>
         </section>
 
-        <div class="disconnected">
+        <div class="disconnected" data-demo-only>
           <div class="disconnected-item">
             <span class="agent-key" aria-hidden="true">CL</span>
             <span class="disconnected-name">Claude</span>
@@ -323,7 +360,7 @@
           </div>
         </div>
 
-        <footer class="statusbar">
+        <footer class="statusbar" data-demo-only>
           <span class="live">Örnek görünüm</span>
           <span class="bridge-note"><svg class="icon"><use href="#i-link"></use></svg>Codex · Claude · Gemini köprü</span>
           <time class="footer-time" data-clock datetime="2026-11-14T12:58">12:58</time>
@@ -331,10 +368,26 @@
 
         <div class="settings-popover" id="settingsPopover" role="group" aria-label="Görünüm ayarları" hidden>
           <div class="popover-title">Görünüm</div>
+          <div class="palette-block">
+            <div class="palette-options" role="radiogroup" aria-label="Renk paleti">
+              <button class="palette-option" type="button" role="radio" aria-checked="false" data-palette="amber">
+                <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
+                <span class="palette-name">Kehribar</span>
+              </button>
+              <button class="palette-option" type="button" role="radio" aria-checked="true" data-palette="signal">
+                <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
+                <span class="palette-name">Sinyal</span>
+              </button>
+              <button class="palette-option" type="button" role="radio" aria-checked="false" data-palette="moss">
+                <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
+                <span class="palette-name">Yosun</span>
+              </button>
+            </div>
+          </div>
           <button class="popover-row" type="button" data-setting="chart" aria-pressed="true">
             <span>Token grafiği</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
-          <button class="popover-row" type="button" data-setting="cache" aria-pressed="false">
+          <button class="popover-row" type="button" data-setting="cache" aria-pressed="false" data-demo-only>
             <span>Cache tokenları</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
           <button class="popover-row" type="button" data-action="always-on-top" aria-pressed="false" data-desktop-only hidden>
@@ -348,7 +401,7 @@
           </button>
           <button class="popover-row" type="button" data-action="hide" data-desktop-only hidden>Paneli gizle</button>
           <button class="popover-row" type="button" data-action="quit" data-desktop-only hidden>Çıkış</button>
-          <div class="popover-foot">temsili veri · 14 Kas</div>
+          <div class="popover-foot" data-demo-only>temsili veri · 14 Kas</div>
         </div>
       </section>
     </div>

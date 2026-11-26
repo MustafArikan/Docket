@@ -1,4 +1,5 @@
 import { bindDesktop } from './desktop.js';
+import { bindLiveProviders } from './live.js';
 
 (() => {
   "use strict";
@@ -29,6 +30,7 @@ import { bindDesktop } from './desktop.js';
   const chartWrap = $("#chartWrap");
   const chartBody = $("#chartBody");
   const chartToggle = $("#chartToggle");
+  const chartModel = $("#chartModel");
   const tabs = $$(".tab");
   const cacheToggle = $("#cacheToggle");
   const cacheLegend = $(".legend-cache");
@@ -38,6 +40,9 @@ import { bindDesktop } from './desktop.js';
   const settingsCache = $('[data-setting="cache"]');
   const settingsOpaque = $('[data-setting="opaque"]');
   const settingsLight = $('[data-setting="light"]');
+  const paletteButtons = $$('.palette-option', settingsPopover);
+  const paletteGroup = $('.palette-options', settingsPopover);
+  const PALETTES = ['amber', 'signal', 'moss']; // Keep in sync with boot.js.
   const pinButton = $('[data-action="pin"]');
   const refreshButton = $('[data-action="refresh"]');
   const rowMenu = $("#rowMenu");
@@ -54,18 +59,37 @@ import { bindDesktop } from './desktop.js';
     chartOpen: true,
     settingsOpen: false,
     opaque: false,
-    light: false
+    light: false,
+    palette: document.documentElement.dataset.palette
   };
 
   for (const key of ['opaque', 'light']) {
     try { state[key] = localStorage.getItem('docket.' + key) === 'true'; } catch {}
   }
+  try {
+    const palette = localStorage.getItem('docket.palette');
+    if (PALETTES.includes(palette)) state.palette = palette;
+  } catch {}
 
   function applyAppearance() {
     document.body.classList.toggle('is-opaque', state.opaque);
     document.documentElement.dataset.theme = state.light ? 'light' : 'dark';
+    document.documentElement.dataset.palette = state.palette;
     settingsOpaque.setAttribute('aria-pressed', String(state.opaque));
     settingsLight.setAttribute('aria-pressed', String(state.light));
+    paletteButtons.forEach((button) => {
+      const selected = button.dataset.palette === state.palette;
+      button.setAttribute('aria-checked', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+  }
+
+  function setPalette(palette) {
+    if (!PALETTES.includes(palette) || state.palette === palette) return;
+    state.palette = palette;
+    applyAppearance();
+    try { localStorage.setItem('docket.palette', palette); }
+    catch { showToast('Palet kaydedilemedi · bu oturumda uygulanıyor'); }
   }
 
   for (const [key, button] of [['opaque', settingsOpaque], ['light', settingsLight]]) {
@@ -76,6 +100,21 @@ import { bindDesktop } from './desktop.js';
       catch { showToast('Tercih kaydedilemedi · bu oturumda uygulanıyor'); }
     });
   }
+  paletteButtons.forEach((button) => {
+    button.addEventListener('click', () => setPalette(button.dataset.palette));
+  });
+  paletteGroup.addEventListener('keydown', (event) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = PALETTES.indexOf(state.palette);
+    let next = current;
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (current - 1 + PALETTES.length) % PALETTES.length;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (current + 1) % PALETTES.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = PALETTES.length - 1;
+    setPalette(PALETTES[next]);
+    paletteButtons[next].focus();
+  });
   applyAppearance();
 
   const chartData = {
@@ -189,12 +228,22 @@ import { bindDesktop } from './desktop.js';
   }
 
   function showChartTip(bar) {
-    if (!bar || !bar._sample) return;
-    const sample = bar._sample;
-    chartTip.innerHTML = `
-      <strong>${bar._title} · ${formatSegment(sample.total)}</strong>
-      <span>input ${formatSegment(sample.input)} · output ${formatSegment(sample.output)} · reasoning ${formatSegment(sample.reasoning)}</span>
-    `;
+    if (bar._usageTip) {
+      const title = document.createElement("strong");
+      title.textContent = bar._usageTip.title;
+      chartTip.replaceChildren(title, ...bar._usageTip.models.map(label => {
+        const line = document.createElement("span");
+        line.textContent = label;
+        return line;
+      }));
+    } else {
+      const sample = bar._sample;
+      if (!sample) return;
+      chartTip.innerHTML = `
+        <strong>${bar._title} · ${formatSegment(sample.total)}</strong>
+        <span>input ${formatSegment(sample.input)} · output ${formatSegment(sample.output)} · reasoning ${formatSegment(sample.reasoning)}</span>
+      `;
+    }
     chartTip.hidden = false;
 
     const barRect = bar.getBoundingClientRect();
@@ -211,6 +260,104 @@ import { bindDesktop } from './desktop.js';
   function hideChartTip() {
     chartTip.hidden = true;
   }
+
+  const countFormat = new Intl.NumberFormat("tr-TR");
+  const hourFormat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const dateTimeFormat = new Intl.DateTimeFormat("tr-TR", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+  });
+  let lastQuota;
+  let lastUsage;
+
+  function updateSource(result, previous, status, unavailable, partial) {
+    if (!result?.data) {
+      status.textContent = unavailable;
+      return previous;
+    }
+    status.textContent = result.status === "partial" ? partial : "";
+    return { data: result.data };
+  }
+
+  function renderCodexQuota() {
+    const grid = $("#liveQuota");
+    const windows = [lastQuota?.data.primary, lastQuota?.data.secondary].filter(Boolean);
+    grid.hidden = !windows.length;
+    grid.replaceChildren(...windows.map(window => {
+      const remaining = 100 - window.usedPercent;
+      const duration = window.windowDurationMins;
+      const reset = window.resetsAt == null ? "Sıfırlanma bilinmiyor"
+        : `Sıfırlanma ${dateTimeFormat.format(window.resetsAt * 1000)}`;
+      const cell = document.createElement("article");
+      cell.className = remaining <= 20 ? "quota-cell is-low" : "quota-cell";
+      cell.innerHTML = `
+        <div class="quota-top"><span class="quota-name"></span></div>
+        <div class="quota-value"><strong></strong><span>% kaldı</span></div>
+        <div class="meter" aria-hidden="true"><span></span></div>
+        <div class="quota-foot"></div>`;
+      $(".quota-name", cell).textContent = duration == null ? "Kota penceresi"
+        : duration % 1440 === 0 ? `${duration / 1440} günlük pencere`
+        : duration % 60 === 0 ? `${duration / 60} saatlik pencere`
+        : `${duration} dakikalık pencere`;
+      $(".quota-value strong", cell).textContent = countFormat.format(remaining);
+      $(".meter span", cell).style.width = `${remaining}%`;
+      $(".quota-foot", cell).textContent = reset;
+      return cell;
+    }));
+  }
+
+  function renderCodexChart() {
+    hideChartTip();
+    const data = lastUsage?.data ?? [];
+    const getModels = ({tokens, models}) => models ?? (tokens == null ? {} : {"": tokens});
+    const models = [...new Set(data.flatMap(point => Object.keys(getModels(point))))].sort();
+    const options = [
+      new Option("Tüm modeller", ""),
+      ...models.map(model => new Option(model || "Model bilinmiyor", `model:${model}`))
+    ];
+    const selection = chartModel.value;
+    if (options.length !== chartModel.options.length ||
+        options.some((option, index) => option.value !== chartModel.options[index].value)) {
+      chartModel.replaceChildren(...options);
+      chartModel.value = options.some(option => option.value === selection) ? selection : "";
+    }
+    chartModel.hidden = models.length === 0;
+    const model = chartModel.value ? chartModel.value.slice("model:".length) : null;
+    const points = model === null ? data : data.map(point => {
+      const models = getModels(point);
+      const tokens = point.tokens == null ? null : Object.hasOwn(models, model) ? models[model] : 0;
+      return {...point, tokens};
+    });
+    const counts = points.flatMap(({tokens}) => tokens == null ? [] : [tokens]);
+    $(".chart-kpi").hidden = chartWrap.hidden = !counts.length;
+    if (!counts.length) return;
+    const max = Math.max(1, ...counts);
+    const total = countFormat.format(counts.reduce((sum, count) => sum + count, 0));
+    chartTotal.textContent = total;
+    chartTotalLabel.textContent = "kayıtlı token · son 24 saat";
+    chart.setAttribute("aria-label", `${chartModel.selectedOptions[0].text}: son 24 saatte kaydedilen ${total} token. ${counts.length} saatte veri var.`);
+    chart.replaceChildren(...points.map(({timestamp, tokens}, index) => {
+      const bar = document.createElement("span");
+      bar.className = tokens == null ? "bar is-missing" : "bar";
+      const height = tokens == null ? "2px" : `max(1px, ${(tokens / max) * 100}%)`;
+      bar.style.setProperty("--h", height);
+      const hourModels = getModels(data[index]);
+      const breakdown = tokens == null ? [] : model === null
+        ? Object.entries(hourModels).sort(([, a], [, b]) => b - a)
+        : [[model, tokens]];
+      bar._usageTip = {
+        title: `${dateTimeFormat.format(timestamp * 1000)} · ${tokens == null ? "Veri yok" : countFormat.format(tokens) + " token"}`,
+        models: breakdown.map(([name, count]) => `${name || "Model bilinmiyor"} · ${countFormat.format(count)} token`)
+      };
+      return bar;
+    }));
+    chartAxis.replaceChildren(...[0, 6, 12, 18, 23].map(index => {
+      const label = document.createElement("span");
+      label.textContent = hourFormat.format(points[index].timestamp * 1000);
+      return label;
+    }));
+  }
+
+  chartModel.addEventListener("change", renderCodexChart);
 
   function setRange(range) {
     if (!chartData[range] || state.range === range) return;
@@ -373,8 +520,8 @@ import { bindDesktop } from './desktop.js';
     settingsPopover.hidden = false;
     settingsButton.setAttribute("aria-expanded", "true");
     state.settingsOpen = true;
-    const firstRow = $(".popover-row", settingsPopover);
-    if (firstRow) firstRow.focus();
+    const selected = $('.palette-option[aria-checked="true"]', settingsPopover) || $(".popover-row", settingsPopover);
+    if (selected) selected.focus();
   }
 
   function closeSettings(returnFocus) {
@@ -388,30 +535,53 @@ import { bindDesktop } from './desktop.js';
   // Initial paint
   updateClock();
   updateDecisionCount();
-  renderChart();
   applyChartState();
-  applyCacheState();
+  if (desktop) {
+    renderCodexChart();
+  } else {
+    applyCacheState();
+  }
   tabs.forEach((tab) => { tab.tabIndex = tab.classList.contains("is-active") ? 0 : -1; });
+
+  const refreshProviders = desktop && bindLiveProviders(desktop, showToast);
 
   // Top bar
   let refreshing = false;
-  function refresh(notify) {
+  async function refresh(notify) {
     if (refreshing) return;
     refreshing = true;
     if (notify) refreshButton.classList.add("is-spinning");
     widget.setAttribute("aria-busy", "true");
-    window.setTimeout(() => {
+    try {
+      if (desktop) {
+        const [snapshot] = await Promise.all([
+          desktop.invoke("get_codex_usage").catch(() => null),
+          refreshProviders()
+        ]);
+        lastQuota = updateSource(snapshot?.quota, lastQuota, $("#quotaStatus"),
+          "Codex kotası alınamadı.", "Kota kısmen okunabildi.");
+        lastUsage = updateSource(snapshot?.usage, lastUsage, $("#usageStatus"),
+          "Saatlik kullanım kaydı alınamadı.", "Bazı saatlerin kullanım kaydı yok.");
+        renderCodexQuota();
+        renderCodexChart();
+        if (notify) showToast(snapshot?.quota?.data || snapshot?.usage?.data
+          ? "Codex verisi güncellendi" : "Codex verisi alınamadı");
+      } else {
+        await new Promise(resolve => window.setTimeout(resolve, 550));
+        if (notify) showToast("Örnek görünüm yenilendi · canlı kaynak bağlı değil");
+      }
+    } finally {
       refreshButton.classList.remove("is-spinning");
       widget.removeAttribute("aria-busy");
       updateClock();
       refreshing = false;
-      if (notify) showToast("Örnek görünüm yenilendi · canlı kaynak bağlı değil");
-    }, 550);
+    }
   }
   refreshButton.addEventListener("click", () => refresh(true));
   window.setInterval(() => refresh(false), 60_000);
 
   if (desktop) {
+    void refresh(false);
     void bindDesktop(desktop, {
       pinButton,
       topButton: $('[data-action="always-on-top"]'),

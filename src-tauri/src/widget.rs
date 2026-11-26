@@ -1,11 +1,11 @@
 use crate::{
-    geometry::{fits_monitor, panel_height},
+    geometry::{fits_monitor, panel_height, work_area_center},
     state::WidgetState,
 };
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, LogicalSize, Manager, State,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, State,
 };
 
 pub fn report(result: tauri::Result<()>) {
@@ -26,26 +26,46 @@ pub fn show_widget(app: &AppHandle) -> tauri::Result<()> {
         window.available_monitors(),
     ) {
         (Ok(position), Ok(size), Ok(monitors)) => monitors.iter().any(|monitor| {
+            let work_area = monitor.work_area();
             fits_monitor(
                 (position.x, position.y),
                 (size.width, size.height),
-                (monitor.position().x, monitor.position().y),
-                (monitor.size().width, monitor.size().height),
+                (work_area.position.x, work_area.position.y),
+                (work_area.size.width, work_area.size.height),
             )
         }),
         _ => false,
     };
     // Keep the chosen location; recover it only if a display change made it inaccessible.
     if !position_visible {
-        let logical_height =
-            |monitor: tauri::Monitor| monitor.size().height as f64 / monitor.scale_factor();
-        let current = window.current_monitor().ok().flatten().map(logical_height);
-        let primary = window.primary_monitor().ok().flatten().map(logical_height);
-        if let Some(height) = panel_height(current, primary) {
-            let existing_height = window.inner_size()?.height as f64 / window.scale_factor()?;
-            report(window.set_size(LogicalSize::new(416.0, existing_height.min(height))));
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+        if let Some(monitor) = monitor {
+            let area = monitor.work_area();
+            let scale = monitor.scale_factor();
+            let existing = window
+                .inner_size()?
+                .to_logical::<f64>(window.scale_factor()?);
+            let size = LogicalSize::new(
+                existing.width,
+                existing
+                    .height
+                    .min(panel_height(f64::from(area.size.height) / scale)),
+            );
+            let target_size = size.to_physical::<u32>(scale);
+            let (x, y) = work_area_center(
+                (area.position.x, area.position.y),
+                (area.size.width, area.size.height),
+                (target_size.width, target_size.height),
+            );
+            report(window.set_position(PhysicalPosition::new(x, y)));
+            report(window.set_size(size));
+        } else {
+            report(window.center());
         }
-        report(window.center());
     }
     window.show()?;
     report(window.set_focus());

@@ -72,7 +72,7 @@ export async function openBrowser() {
   if (!executable) throw new Error('Chrome/Chromium bulunamadı. CHROME_PATH değişkenine tarayıcı yolunu yazın.');
 
   const profile = await mkdtemp(path.join(tmpdir(), 'docket-browser-'));
-  const files = { '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/app.js': 'app.js', '/desktop.js': 'desktop.js' };
+  const files = { '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/app.js': 'app.js', '/boot.js': 'boot.js', '/desktop.js': 'desktop.js', '/live.js': 'live.js' };
   const server = createServer(async (request, response) => {
     try {
       const file = files[new URL(request.url, 'http://localhost').pathname];

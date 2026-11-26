@@ -1,7 +1,5 @@
-pub fn panel_height(current: Option<f64>, primary: Option<f64>) -> Option<f64> {
-    current
-        .or(primary)
-        .map(|height| (height - 96.0).clamp(320.0, 760.0))
+pub fn panel_height(work_area_height: f64) -> f64 {
+    (work_area_height - 96.0).clamp(320.0, 760.0)
 }
 
 pub fn fits_monitor(
@@ -18,24 +16,30 @@ pub fn fits_monitor(
         && y + i64::from(size.1) <= top + i64::from(monitor_size.1)
 }
 
+pub fn work_area_center(origin: (i32, i32), area: (u32, u32), window: (u32, u32)) -> (i32, i32) {
+    (
+        origin
+            .0
+            .saturating_add((area.0.saturating_sub(window.0) / 2) as i32),
+        origin
+            .1
+            .saturating_add((area.1.saturating_sub(window.1) / 2) as i32),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fits_monitor, panel_height};
+    use super::{fits_monitor, panel_height, work_area_center};
 
     #[test]
-    fn short_current_monitor_takes_priority_over_tall_primary() {
-        assert_eq!(panel_height(Some(600.0), Some(1080.0)), Some(504.0));
-    }
-
-    #[test]
-    fn missing_current_monitor_uses_primary() {
-        assert_eq!(panel_height(None, Some(900.0)), Some(760.0));
-        assert_eq!(panel_height(None, None), None);
+    fn short_work_area_caps_the_panel_height() {
+        assert_eq!(panel_height(600.0), 504.0);
+        assert_eq!(panel_height(900.0), 760.0);
     }
 
     #[test]
     fn short_screen_keeps_minimum_window_height() {
-        assert_eq!(panel_height(Some(400.0), None), Some(320.0));
+        assert_eq!(panel_height(400.0), 320.0);
     }
 
     #[test]
@@ -58,5 +62,16 @@ mod tests {
             (1920, 1080)
         ));
         assert!(!fits_monitor((1800, 100), (416, 760), (0, 0), (1920, 1080)));
+    }
+
+    #[test]
+    fn recovery_centers_in_the_inset_work_area() {
+        let origin = (-1920, 40);
+        let area = (1920, 960);
+        let window = (416, 760);
+        assert!(!fits_monitor((-1800, 0), window, origin, area));
+        let position = work_area_center(origin, area, window);
+        assert_eq!(position, (-1168, 140));
+        assert!(fits_monitor(position, window, origin, area));
     }
 }

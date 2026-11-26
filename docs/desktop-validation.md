@@ -45,6 +45,9 @@ Her testte işletim sistemi, masaüstü sürümü, ölçek, paket sürümü ve g
 | Ubuntu 24.04 GNOME Wayland | Gösterge var ve yok | Bekliyor |
 | KDE Plasma Wayland | Masaüstü sürümü kaydedilecek | Bekliyor |
 | Linux X11 | Dağıtım/masaüstü kaydedilecek | Bekliyor |
+| Debian 13, güncel Linux Mint ve Pop!_OS | `.deb`, kurulum ve başlatıcı | Bekliyor |
+| Güncel Fedora | `.rpm`, GNOME Wayland ve tepsi yokken geri açma | Bekliyor |
+| Güncel Arch, Manjaro ve openSUSE Tumbleweed | AppImage, açılış ve ikinci çalıştırma | Bekliyor |
 
 Her hedefte:
 
