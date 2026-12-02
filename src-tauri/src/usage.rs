@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -21,6 +21,7 @@ const MAX_ENTRIES: usize = 50_000;
 const MAX_SCAN_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RPC_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CLAUDE_LINE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -253,10 +254,12 @@ fn quota_response(result: &Value) -> Source<Quota> {
     }
 }
 
+type TokenObservation = (i64, u32, u64, u64);
+
 struct History {
     points: Vec<HourPoint>,
     now: i64,
-    seen: HashSet<(i64, u32, u64, u64)>,
+    seen: HashSet<TokenObservation>,
     incomplete: bool,
 }
 
@@ -281,18 +284,17 @@ impl History {
 
     #[cfg(test)]
     fn add(&mut self, time: i64, total: u64, last: u64, previous: &mut Option<u64>) {
-        self.add_observation(time, 0, total, last, previous, "");
+        let observation = (time, 0, total, last);
+        if self.check_observation(observation, previous) {
+            self.add_observation(observation, "gpt-test");
+        }
     }
 
-    fn add_observation(
+    fn check_observation(
         &mut self,
-        time: i64,
-        nanos: u32,
-        total: u64,
-        last: u64,
+        (time, _, total, last): TokenObservation,
         previous: &mut Option<u64>,
-        model: &str,
-    ) {
+    ) -> bool {
         let start = self.points[0].timestamp;
         let delta = match previous.replace(total) {
             Some(old) => total.checked_sub(old),
@@ -300,23 +302,35 @@ impl History {
             None => None,
         };
         if time < start || time > self.now || delta == Some(0) {
-            return;
+            return false;
         }
         if delta != Some(last) {
             self.incomplete = true;
-            return;
+            return false;
         }
-        if !self.seen.insert((time, nanos, total, last)) {
+        true
+    }
+
+    fn add_observation(&mut self, observation: TokenObservation, model: &str) {
+        let (time, _, _, last) = observation;
+        if self.seen.insert(observation) {
+            self.add_tokens(time, last, model);
+        }
+    }
+
+    fn add_tokens(&mut self, time: i64, count: u64, model: &str) {
+        let start = self.points[0].timestamp;
+        if time < start || time > self.now || count == 0 {
             return;
         }
         let bucket = &mut self.points[((time - start) / HOUR) as usize];
-        match bucket.tokens.unwrap_or_default().checked_add(last) {
+        match bucket.tokens.unwrap_or_default().checked_add(count) {
             Some(tokens) => {
                 bucket.tokens = Some(tokens);
                 if let Some(tokens) = bucket.models.get_mut(model) {
-                    *tokens += last;
+                    *tokens += count;
                 } else {
-                    bucket.models.insert(model.to_owned(), last);
+                    bucket.models.insert(model.to_owned(), count);
                 }
             }
             None => self.incomplete = true,
@@ -354,6 +368,7 @@ struct RolloutPayload<'a> {
     kind: &'a str,
     info: Option<TokenCount>,
     model: Option<String>,
+    turn_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -422,11 +437,233 @@ fn session_files(root: &Path, start: i64, incomplete: &mut bool) -> Vec<(PathBuf
 }
 
 fn read_history() -> Source<Vec<HourPoint>> {
-    let Some(root) = codex_data_dir() else {
-        return Source::unavailable();
-    };
     let mut history = History::new(Utc::now().timestamp());
-    let mut files = session_files(&root, history.points[0].timestamp, &mut history.incomplete);
+    if let Some(root) = codex_data_dir() {
+        read_codex_history(&root, &mut history);
+    }
+    read_claude_history(&mut history);
+    if let Some(path) = dirs::data_dir().map(|dir| dir.join("opencode/opencode.db")) {
+        match path.try_exists() {
+            Ok(false) => {}
+            Ok(true) => {
+                let result = rusqlite::Connection::open_with_flags(
+                    path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )
+                .and_then(|db| read_opencode_messages(&db, &mut history));
+                history.incomplete |= result.is_err();
+            }
+            Err(_) => history.incomplete = true,
+        }
+    }
+    history.source()
+}
+
+fn read_claude_history(history: &mut History) {
+    let Some(root) = crate::claude::projects_dir() else {
+        return;
+    };
+    let mut files = Vec::new();
+    let mut directories = vec![root];
+    let mut entries = 0;
+    'walk: while let Some(directory) = directories.pop() {
+        let items = match directory.read_dir() {
+            Ok(items) => items,
+            Err(error) => {
+                history.incomplete |= error.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
+        };
+        for item in items {
+            entries += 1;
+            if entries > MAX_ENTRIES {
+                history.incomplete = true;
+                break 'walk;
+            }
+            let Ok(item) = item else {
+                history.incomplete = true;
+                continue;
+            };
+            let Ok(kind) = item.file_type() else {
+                history.incomplete = true;
+                continue;
+            };
+            if kind.is_dir() {
+                directories.push(item.path());
+            } else if kind.is_file()
+                && item.path().extension().is_some_and(|extension| extension == "jsonl")
+            {
+                let modified = item.metadata().and_then(|meta| meta.modified());
+                let modified = modified.map(|time| DateTime::<Utc>::from(time).timestamp());
+                if modified.as_ref().is_ok_and(|time| *time >= history.points[0].timestamp) {
+                    files.push((item.path(), modified.unwrap_or_default()));
+                } else if modified.is_err() {
+                    history.incomplete = true;
+                }
+            }
+        }
+    }
+    files.sort_unstable_by_key(|(_, modified)| std::cmp::Reverse(*modified));
+
+    let mut remaining = MAX_SCAN_BYTES;
+    let mut messages = HashMap::<String, (i64, String, u64)>::new();
+    'files: for (path, _) in files {
+        if remaining == 0 {
+            history.incomplete = true;
+            break;
+        }
+        let Ok(file) = File::open(path) else {
+            history.incomplete = true;
+            continue;
+        };
+        let Ok(length) = file.metadata().map(|metadata| metadata.len()) else {
+            history.incomplete = true;
+            continue;
+        };
+        let limit = remaining.min(MAX_FILE_BYTES);
+        if length > limit {
+            history.incomplete = true;
+        }
+        let offset = length.saturating_sub(limit);
+        let mut reader = BufReader::new(file);
+        if offset > 0 {
+            if reader.seek(SeekFrom::Start(offset - 1)).is_err() {
+                history.incomplete = true;
+                continue;
+            }
+            let mut previous = [0];
+            if reader.read_exact(&mut previous).is_err()
+                || reader.seek(SeekFrom::Start(offset)).is_err()
+            {
+                history.incomplete = true;
+                continue;
+            }
+            if previous[0] != b'\n' {
+                let mut discarded = Vec::new();
+                if reader.read_until(b'\n', &mut discarded).is_err() {
+                    history.incomplete = true;
+                    continue;
+                }
+            }
+        }
+        let mut reader = reader.take(length - offset);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if !line.ends_with(b"\n") || line.len() > MAX_CLAUDE_LINE_BYTES {
+                        history.incomplete = true;
+                        continue;
+                    }
+                    let Ok(record) = serde_json::from_slice::<Value>(&line) else {
+                        history.incomplete = true;
+                        continue;
+                    };
+                    let Some((key, observation)) = claude_observation(&record, history) else {
+                        if has_positive_claude_usage(&record, history) {
+                            history.incomplete = true;
+                        }
+                        continue;
+                    };
+                    match messages.get(&key) {
+                        Some((time, _, tokens))
+                            if *time > observation.0
+                                || (*time == observation.0 && *tokens >= observation.2) => {}
+                        _ => {
+                            messages.insert(key, observation);
+                        }
+                    }
+                    if messages.len() > MAX_ENTRIES {
+                        history.incomplete = true;
+                        break 'files;
+                    }
+                }
+                Err(_) => {
+                    history.incomplete = true;
+                    break;
+                }
+            }
+        }
+        remaining = remaining.saturating_sub(length - offset);
+    }
+    for (_, (time, model, tokens)) in messages {
+        history.add_tokens(time, tokens, &format!("Claude · {model}"));
+    }
+}
+
+fn claude_observation(
+    record: &Value,
+    history: &History,
+) -> Option<(String, (i64, String, u64))> {
+    if record["type"].as_str()? != "assistant" {
+        return None;
+    }
+    let message = record.get("message")?;
+    let timestamp = DateTime::parse_from_rfc3339(record["timestamp"].as_str()?).ok()?;
+    let time = timestamp.timestamp();
+    if !(history.points[0].timestamp..=history.now).contains(&time) {
+        return None;
+    }
+    let model = message["model"].as_str()?.trim();
+    let id = message["id"].as_str()?.trim();
+    if !crate::claude::valid_model(model) || id.is_empty() {
+        return None;
+    }
+    let usage = message.get("usage")?;
+    let mut found = false;
+    let mut tokens = 0u64;
+    for field in [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ] {
+        if let Some(value) = usage.get(field) {
+            let Some(value) = value.as_u64() else {
+                return None;
+            };
+            let Some(total) = tokens.checked_add(value) else {
+                return None;
+            };
+            found = true;
+            tokens = total;
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some((id.to_owned(), (time, model.to_owned(), tokens)))
+}
+
+fn has_positive_claude_usage(record: &Value, history: &History) -> bool {
+    if record["type"].as_str() != Some("assistant")
+        || !record["timestamp"]
+            .as_str()
+            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+            .is_some_and(|time| {
+                (history.points[0].timestamp..=history.now).contains(&time.timestamp())
+            })
+    {
+        return false;
+    }
+    let Some(usage) = record.pointer("/message/usage") else {
+        return false;
+    };
+    [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ]
+    .iter()
+    .any(|key| usage.get(key).is_some_and(|value| value.as_u64().unwrap_or(1) > 0))
+        || !usage.is_object()
+}
+
+fn read_codex_history(root: &Path, history: &mut History) {
+    let mut files = session_files(root, history.points[0].timestamp, &mut history.incomplete);
     files.sort_unstable_by_key(|(_, modified)| std::cmp::Reverse(*modified));
 
     let mut remaining = MAX_SCAN_BYTES;
@@ -448,12 +685,78 @@ fn read_history() -> Source<Vec<HourPoint>> {
             history.incomplete = true;
             continue;
         };
-        match read_rollout_tail(&mut file, length, limit, &mut history) {
+        match read_rollout_tail(&mut file, length, limit, history) {
             Ok(read) => remaining -= read,
             Err(_) => history.incomplete = true,
         }
     }
-    history.source()
+}
+
+#[derive(Deserialize)]
+struct OpenCodeTokens {
+    input: u64,
+    output: u64,
+    reasoning: u64,
+    cache: OpenCodeCacheTokens,
+}
+
+#[derive(Deserialize)]
+struct OpenCodeCacheTokens {
+    read: u64,
+    write: u64,
+}
+
+fn read_opencode_messages(db: &rusqlite::Connection, history: &mut History) -> rusqlite::Result<()> {
+    let start = history.points[0].timestamp * 1000;
+    let end = (history.now + 1) * 1000;
+    let mut statement = db.prepare(
+        "SELECT json_extract(data, '$.model.id'),
+                json_extract(data, '$.time.completed'),
+                json_extract(data, '$.tokens')
+         FROM session_message
+         WHERE type = 'assistant' AND time_updated >= ?1 AND time_created < ?2
+         LIMIT ?3",
+    )?;
+    let mut rows = statement.query(rusqlite::params![start, end, MAX_ENTRIES + 1])?;
+    let mut entries = 0;
+    while let Some(row) = rows.next()? {
+        entries += 1;
+        if entries > MAX_ENTRIES {
+            history.incomplete = true;
+            break;
+        }
+        let Some(completed) = row.get::<_, Option<i64>>(1)? else {
+            continue;
+        };
+        if !(start..end).contains(&completed) {
+            continue;
+        }
+        let Some(tokens) = row.get::<_, Option<String>>(2)? else {
+            continue;
+        };
+        let Ok(tokens) = serde_json::from_str::<OpenCodeTokens>(&tokens) else {
+            history.incomplete = true;
+            continue;
+        };
+        let counts = [
+            tokens.input,
+            tokens.output,
+            tokens.reasoning,
+            tokens.cache.read,
+            tokens.cache.write,
+        ];
+        let Some(total) = counts.into_iter().try_fold(0u64, u64::checked_add) else {
+            history.incomplete = true;
+            continue;
+        };
+        let model = row.get::<_, Option<String>>(0)?;
+        let Some(model) = model.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
+            history.incomplete |= total > 0;
+            continue;
+        };
+        history.add_tokens(completed / 1000, total, &format!("OpenCode · {model}"));
+    }
+    Ok(())
 }
 
 fn read_rollout_tail(
@@ -488,7 +791,9 @@ fn read_rollout(
     history: &mut History,
 ) -> u64 {
     let mut previous = None;
-    let mut model = String::new();
+    let mut model = None;
+    let mut active_turn = None;
+    let mut pending = HashMap::<String, Vec<TokenObservation>>::new();
     let mut line = Vec::new();
     let mut read = 0;
     loop {
@@ -513,6 +818,7 @@ fn read_rollout(
             b"\"token_count\"".as_slice(),
             b"\"turn_context\"",
             b"\"task_started\"",
+            b"\"task_complete\"",
         ]
         .iter()
         .any(|kind| line.windows(kind.len()).any(|part| part == *kind))
@@ -523,19 +829,38 @@ fn read_rollout(
             history.incomplete = true;
             continue;
         };
-        match (record.kind, record.payload.kind) {
+        let payload = record.payload;
+        let matches_active_turn = match (&active_turn, &payload.turn_id) {
+            (Some(active), Some(id)) => active == id,
+            _ => true,
+        };
+        match (record.kind, payload.kind) {
             ("turn_context", _) => {
-                model = record.payload.model.unwrap_or_default();
+                let context_model = payload.model.filter(|model| !model.trim().is_empty());
+                if let (Some(id), Some(name)) = (payload.turn_id, context_model.as_deref()) {
+                    for observation in pending.remove(&id).into_iter().flatten() {
+                        history.add_observation(observation, name);
+                    }
+                }
+                if matches_active_turn {
+                    model = context_model;
+                }
                 continue;
             }
             ("event_msg", "task_started") => {
-                model.clear();
+                active_turn = payload.turn_id;
+                model = None;
+                continue;
+            }
+            ("event_msg", "task_complete") if matches_active_turn => {
+                active_turn = None;
+                model = None;
                 continue;
             }
             ("event_msg", "token_count") => {}
             _ => continue,
         }
-        let Some(info) = record.payload.info else {
+        let Some(info) = payload.info else {
             continue;
         };
         if std::mem::take(&mut skip_baseline) {
@@ -546,16 +871,24 @@ fn read_rollout(
             history.incomplete = true;
             continue;
         };
-        history.add_observation(
+        let observation = (
             time.timestamp(),
             time.timestamp_subsec_nanos(),
             info.total_token_usage.total_tokens,
             info.last_token_usage.total_tokens,
-            &mut previous,
-            &model,
         );
+        if !history.check_observation(observation, &mut previous) {
+            continue;
+        }
+        if let Some(model) = model.as_deref() {
+            history.add_observation(observation, model);
+        } else if let Some(id) = &active_turn {
+            pending.entry(id.clone()).or_default().push(observation);
+        } else {
+            history.incomplete = true;
+        }
     }
-    history.incomplete |= read == limit;
+    history.incomplete |= read == limit || !pending.is_empty();
     read
 }
 
@@ -619,8 +952,12 @@ mod tests {
                 }}
             })
         };
+        let context = json!({
+            "type": "turn_context", "timestamp": "1970-01-01T23:59:58Z",
+            "payload": {"model": "gpt-test"}
+        });
         let log = format!(
-            "{}\n{}\n{{\"incomplete\":",
+            "{context}\n{}\n{}\n{{\"incomplete\":",
             row("1970-01-01T23:59:59.123Z", 12, 12),
             row("1970-01-02T00:00:00.123Z", 20, 8)
         );
@@ -634,11 +971,11 @@ mod tests {
     }
 
     #[test]
-    fn apportions_usage_by_turn_model_without_losing_unknown_tokens() {
-        let mut history = History::new(3610);
+    fn attributes_usage_to_the_matching_turn_when_its_model_arrives_later() {
+        let mut history = History::new(3612);
         let event = |second, kind, payload| {
             json!({
-                "timestamp": format!("1970-01-01T01:00:0{second}Z"),
+                "timestamp": format!("1970-01-01T01:00:{second:02}Z"),
                 "type": kind, "payload": payload,
             })
         };
@@ -661,18 +998,105 @@ mod tests {
             tokens(3, 5, 3),
             event(4, "turn_context", json!({"model":"gpt-b"})),
             tokens(5, 10, 5),
-            event(6, "event_msg", json!({"type":"task_started"})),
+            event(6, "event_msg", json!({"type":"task_started", "turn_id":"late"})),
             tokens(7, 17, 7),
+            event(8, "event_msg", json!({"type":"task_started", "turn_id":"next"})),
+            event(9, "turn_context", json!({"turn_id":"late", "model":"gpt-late"})),
+            tokens(10, 21, 4),
+            event(11, "turn_context", json!({"turn_id":"next", "model":"gpt-next"})),
         ];
         let log: String = records.iter().map(|record| format!("{record}\n")).collect();
         read_rollout(log.as_bytes(), 4096, false, false, &mut history);
         let point = &history.points[23];
-        assert_eq!(point.tokens, Some(17));
+        assert_eq!(point.tokens, Some(19));
         assert_eq!(
             point.models,
-            BTreeMap::from([("".into(), 9), ("gpt-a".into(), 3), ("gpt-b".into(), 5),])
+            BTreeMap::from([
+                ("gpt-a".into(), 3),
+                ("gpt-b".into(), 5),
+                ("gpt-late".into(), 7),
+                ("gpt-next".into(), 4),
+            ])
+        );
+        assert!(history.incomplete);
+    }
+
+    #[test]
+    fn reads_opencode_usage_from_completed_assistant_messages_by_model() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE session_message (
+                type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT
+            );",
+        )
+        .unwrap();
+        let insert = |kind, created, completed: Option<i64>, model, tokens| {
+            db.execute(
+                "INSERT INTO session_message VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![
+                    kind,
+                    created,
+                    completed.unwrap_or(created),
+                    json!({
+                        "model": {"id": model},
+                        "time": {"completed": completed},
+                        "tokens": tokens
+                    })
+                    .to_string()
+                ],
+            )
+            .unwrap();
+        };
+        let tokens = json!({
+            "input": 10, "output": 4, "reasoning": 3, "cache": {"read": 20, "write": 2}
+        });
+        let now = 86_405;
+        let start = 3600 * 1000;
+        insert("assistant", start - 2, Some(start + 1), "model-a", tokens.clone());
+        insert("assistant", start + 2, Some(start + 3), "model-b", tokens.clone());
+        insert("assistant", start + 4, None, "unfinished", Value::Null);
+        insert("user", start + 5, Some(start + 6), "ignored", tokens.clone());
+        insert("assistant", start - 10, Some(start - 1), "old", tokens);
+
+        let mut history = History::new(now);
+        history.add(start / 1000, 2, 2, &mut None);
+        read_opencode_messages(&db, &mut history).unwrap();
+
+        assert_eq!(history.points[0].tokens, Some(80));
+        assert_eq!(
+            history.points[0].models,
+            BTreeMap::from([
+                ("gpt-test".into(), 2),
+                ("OpenCode · model-a".into(), 39),
+                ("OpenCode · model-b".into(), 39),
+            ])
         );
         assert!(!history.incomplete);
+    }
+
+    #[test]
+    fn reads_model_and_token_usage_from_claude_assistant_transcript_metadata() {
+        let history = History::new(7200);
+        let record = json!({
+            "type": "assistant",
+            "sessionId": "session-a",
+            "timestamp": "1970-01-01T01:00:01.000Z",
+            "message": {
+                "id": "msg-a",
+                "model": "claude-sonnet-4-6",
+                "usage": {
+                    "input_tokens": 11,
+                    "output_tokens": 7,
+                    "cache_creation_input_tokens": 3,
+                    "cache_read_input_tokens": 5
+                }
+            }
+        });
+
+        assert_eq!(
+            claude_observation(&record, &history),
+            Some(("msg-a".into(), (3601, "claude-sonnet-4-6".into(), 26)))
+        );
     }
 
     #[test]
@@ -683,7 +1107,11 @@ mod tests {
                 "{{\"type\":\"event_msg\",\"timestamp\":\"1970-01-01T01:00:00Z\",\"payload\":{{\"type\":\"token_count\",\"info\":{{\"total_token_usage\":{{\"total_tokens\":{total}}},\"last_token_usage\":{{\"total_tokens\":{last}}}}}}}}}\n"
             )
         };
-        let data = format!("truncated-prefix\n{}{}", row(10, 10), row(14, 4));
+        let context = json!({
+            "type": "turn_context", "timestamp": "1970-01-01T00:59:59Z",
+            "payload": {"model": "gpt-test"}
+        });
+        let data = format!("truncated-prefix\n{context}\n{}{}", row(10, 10), row(14, 4));
         let len = data.len() as u64;
         assert_eq!(
             read_rollout_tail(std::io::Cursor::new(data), len, len - 5, &mut history).unwrap(),

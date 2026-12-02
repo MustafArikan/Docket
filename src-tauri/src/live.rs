@@ -1,18 +1,20 @@
 use std::{
     fs,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
+    path::PathBuf,
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
-use tokio::{io::AsyncReadExt, process::Command, sync::Mutex};
+use tokio::sync::Mutex;
 
 use crate::{
+    claude,
     codex_live::{CodexLive, CompactStatus},
     opencode::{OpenCode, PermissionReply},
 };
+
+mod antigravity;
+mod cursor;
 
 const SETTINGS_FILE: &str = "live-providers.json";
 
@@ -193,16 +195,20 @@ pub async fn get_live_provider_state(
     state: State<'_, LiveProviders>,
 ) -> Result<LiveSnapshot, String> {
     let connection = state.connection.lock().await;
-    let (codex, open_code, claude) = futures_util::join!(
+    let (codex, open_code, claude, cursor, antigravity) = futures_util::join!(
         read_codex(&state.codex, &connection.settings),
         read_open_code(&connection),
         read_claude(),
+        read_cursor(),
+        read_antigravity(),
     );
     let mut snapshot = LiveSnapshot::default();
     for (id, result) in [
         ("codex", codex),
         ("opencode", open_code),
         ("claude", claude),
+        ("cursor", cursor),
+        ("antigravity", antigravity),
     ] {
         match result {
             Ok((sessions, approvals)) => {
@@ -213,7 +219,7 @@ pub async fn get_live_provider_state(
             Err(error) => snapshot.providers.push(Provider::status(id, Some(error))),
         }
     }
-    for id in ["gemini", "antigravity"] {
+    for id in ["gemini"] {
         snapshot.providers.push(Provider::status(
             id,
             Some("Canlı oturum bağlantısı henüz desteklenmiyor.".into()),
@@ -357,94 +363,38 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
 }
 
 async fn read_claude() -> Result<ProviderRows, String> {
-    let executable = dirs::home_dir()
-        .map(|home| {
-            home.join(if cfg!(windows) {
-                ".local/bin/claude.exe"
-            } else {
-                ".local/bin/claude"
-            })
-        })
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from("claude"));
-    let unavailable = || "Claude Code açık oturum listesi okunamadı.".to_owned();
-    let mut child = Command::new(executable)
-        .args(["agents", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| unavailable())?;
-    let mut stdout = child.stdout.take().ok_or_else(unavailable)?;
-    let output = tokio::time::timeout(Duration::from_secs(3), async {
-        let mut data = Vec::new();
-        let max_bytes = 1_048_576;
-        (&mut stdout)
-            .take(max_bytes + 1)
-            .read_to_end(&mut data)
-            .await
-            .ok()?;
-        if data.len() as u64 > max_bytes || !child.wait().await.ok()?.success() {
-            return None;
-        }
-        Some(data)
-    })
-    .await
-    .ok()
-    .flatten()
-    .ok_or_else(unavailable)?;
     Ok((
-        claude_sessions(&output).ok_or_else(unavailable)?,
+        claude::read_sessions()
+            .await?
+            .into_iter()
+            .map(|session| Session {
+                id: session.id,
+                provider: "claude",
+                title: session.title,
+                project: session.project,
+                model: session.model,
+                updated_at: session.updated_at,
+                can_compact: false,
+                context_percent: None,
+                message: Some(session.message),
+            })
+            .collect(),
         Vec::new(),
     ))
 }
 
-fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Row {
-        session_id: Option<String>,
-        pid: Option<u32>,
-        cwd: String,
-        name: Option<String>,
-        status: Option<String>,
-        started_at: i64,
-    }
+async fn read_cursor() -> Result<ProviderRows, String> {
+    tokio::task::spawn_blocking(cursor::read_sessions)
+        .await
+        .map_err(|_| "Cursor oturum bildirimi okunamadı.".to_owned())?
+        .map(|sessions| (sessions, Vec::new()))
+}
 
-    let rows: Vec<Row> = serde_json::from_slice(output).ok()?;
-    Some(
-        rows.into_iter()
-            .filter_map(|row| {
-                let status = match row.status.as_deref()? {
-                    "idle" => Some("Boşta"),
-                    "waiting" => Some("Bekliyor"),
-                    "busy" => None,
-                    _ => return None,
-                };
-                let pid = row.pid.filter(|&pid| pid != 0)?;
-                let session_id = row.session_id.filter(|id| !id.is_empty())?;
-                let project = Path::new(&row.cwd)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .map(str::to_owned);
-                Some(Session {
-                    id: format!("{pid}:{session_id}"),
-                    provider: "claude",
-                    title: row
-                        .name
-                        .filter(|name| !name.trim().is_empty())
-                        .unwrap_or_else(|| "Claude Code oturumu".into()),
-                    project,
-                    model: None,
-                    updated_at: row.started_at / 1000,
-                    can_compact: false,
-                    context_percent: None,
-                    message: status,
-                })
-            })
-            .collect(),
-    )
+async fn read_antigravity() -> Result<ProviderRows, String> {
+    tokio::task::spawn_blocking(antigravity::read_sessions)
+        .await
+        .map_err(|_| "Antigravity oturum bildirimi okunamadı.".to_owned())?
+        .map(|sessions| (sessions, Vec::new()))
 }
 
 async fn read_open_code(connection: &Connection) -> Result<ProviderRows, String> {
@@ -493,17 +443,6 @@ async fn read_open_code(connection: &Connection) -> Result<ProviderRows, String>
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn claude_idle_process_remains_visible_without_completed_sessions() {
-        let sessions = claude_sessions(br#"[
-            {"pid":321,"sessionId":"one","cwd":"/work/docket","name":"UI","status":"idle","startedAt":123000},
-            {"sessionId":"two","cwd":"/work/docket","status":"completed","startedAt":124000}
-        ]"#).unwrap();
-        assert_eq!(sessions.len(), 1);
-        assert_eq!(sessions[0].id, "321:one");
-        assert_eq!(sessions[0].message, Some("Boşta"));
-    }
 
     #[test]
     fn old_open_code_ids_cannot_target_a_new_connection() {

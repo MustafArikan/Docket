@@ -305,14 +305,14 @@ import { bindLiveProviders } from './live.js';
     }));
   }
 
-  function renderCodexChart() {
+  function renderUsageChart() {
     hideChartTip();
     const data = lastUsage?.data ?? [];
-    const getModels = ({tokens, models}) => models ?? (tokens == null ? {} : {"": tokens});
+    const getModels = ({models}) => models ?? {};
     const models = [...new Set(data.flatMap(point => Object.keys(getModels(point))))].sort();
     const options = [
       new Option("Tüm modeller", ""),
-      ...models.map(model => new Option(model || "Model bilinmiyor", `model:${model}`))
+      ...models.map(model => new Option(model, `model:${model}`))
     ];
     const selection = chartModel.value;
     if (options.length !== chartModel.options.length ||
@@ -346,7 +346,7 @@ import { bindLiveProviders } from './live.js';
         : [[model, tokens]];
       bar._usageTip = {
         title: `${dateTimeFormat.format(timestamp * 1000)} · ${tokens == null ? "Veri yok" : countFormat.format(tokens) + " token"}`,
-        models: breakdown.map(([name, count]) => `${name || "Model bilinmiyor"} · ${countFormat.format(count)} token`)
+        models: breakdown.map(([name, count]) => `${name} · ${countFormat.format(count)} token`)
       };
       return bar;
     }));
@@ -357,7 +357,7 @@ import { bindLiveProviders } from './live.js';
     }));
   }
 
-  chartModel.addEventListener("change", renderCodexChart);
+  chartModel.addEventListener("change", renderUsageChart);
 
   function setRange(range) {
     if (!chartData[range] || state.range === range) return;
@@ -537,7 +537,7 @@ import { bindLiveProviders } from './live.js';
   updateDecisionCount();
   applyChartState();
   if (desktop) {
-    renderCodexChart();
+    renderUsageChart();
   } else {
     applyCacheState();
   }
@@ -561,11 +561,11 @@ import { bindLiveProviders } from './live.js';
         lastQuota = updateSource(snapshot?.quota, lastQuota, $("#quotaStatus"),
           "Codex kotası alınamadı.", "Kota kısmen okunabildi.");
         lastUsage = updateSource(snapshot?.usage, lastUsage, $("#usageStatus"),
-          "Saatlik kullanım kaydı alınamadı.", "Bazı saatlerin kullanım kaydı yok.");
+          "Saatlik kullanım kaydı alınamadı.", "Bazı kullanım kayıtları doğrulanamadı.");
         renderCodexQuota();
-        renderCodexChart();
+        renderUsageChart();
         if (notify) showToast(snapshot?.quota?.data || snapshot?.usage?.data
-          ? "Codex verisi güncellendi" : "Codex verisi alınamadı");
+          ? "Kullanım verisi güncellendi" : "Kullanım verisi alınamadı");
       } else {
         await new Promise(resolve => window.setTimeout(resolve, 550));
         if (notify) showToast("Örnek görünüm yenilendi · canlı kaynak bağlı değil");

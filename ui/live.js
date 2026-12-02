@@ -2,6 +2,7 @@ const providerNames = {
   codex: "Codex",
   opencode: "OpenCode",
   claude: "Claude",
+  cursor: "Cursor",
   gemini: "Gemini",
   antigravity: "Antigravity"
 };
@@ -109,6 +110,12 @@ export function bindLiveProviders(desktop, showToast) {
       } else {
         row.append(element("p", "live-session-model", session.model));
       }
+    }
+    if (session.provider === "antigravity" && Number.isFinite(session.contextPercent)
+      && session.contextPercent >= 0 && session.contextPercent <= 100) {
+      const context = element("p", "live-session-model live-session-context", `Bağlam %${Math.round(session.contextPercent)}`);
+      context.setAttribute("aria-label", `Bağlam kullanımı yüzde ${Math.round(session.contextPercent)}`);
+      row.append(context);
     }
     for (const approval of approvals) row.append(approvalCard(approval));
     return row;

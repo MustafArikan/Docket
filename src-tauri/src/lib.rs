@@ -1,4 +1,5 @@
 mod codex_live;
+mod claude;
 mod geometry;
 mod live;
 mod opencode;
@@ -10,7 +11,7 @@ use state::WidgetState;
 use tauri::Manager;
 
 pub fn run() {
-    let keep_open_on_blur =
+    let linux_wayland =
         cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -30,13 +31,17 @@ pub fn run() {
             widget::hide_widget,
             widget::quit_widget
         ])
-        .setup(|app| {
+        .setup(move |app| {
             app.manage(live::LiveProviders::load(app.handle()));
             if widget::create_tray(app.handle()).is_err() {
                 // A missing tray must not strand the window on GNOME/Wayland.
                 eprintln!(
                     "Docket: tepsi kullanılamıyor; uygulama başlatıcıdan yeniden açılabilir."
                 );
+            }
+            #[cfg(target_os = "linux")]
+            if linux_wayland {
+                widget::report(widget::bind_window_menu(app.handle()));
             }
             widget::show_widget(app.handle())?;
             Ok(())
@@ -47,7 +52,7 @@ pub fn run() {
                 widget::report(window.hide());
             }
             tauri::WindowEvent::Focused(focused) => {
-                if window.state::<WidgetState>().focus_changed(*focused) && !keep_open_on_blur {
+                if window.state::<WidgetState>().focus_changed(*focused) && !linux_wayland {
                     widget::report(window.hide());
                 }
             }

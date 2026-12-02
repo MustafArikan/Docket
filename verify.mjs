@@ -83,7 +83,7 @@ try {
       usage: {status:'partial', data:Array.from({length:24}, (_, hour) => ({
         timestamp:1795680000 + hour * 3600,
         tokens:hour === 23 ? 1200 : hour === 22 ? 0 : null,
-        models:hour === 23 ? {"gpt-a":700, "gpt-b":400, "":100} : {}
+        models:hour === 23 ? {"gpt-a":700, "gpt-b":350, "OpenCode · deepseek":150} : {}
       }))}
     };
     window.setInterval = (callback, interval) => window.scheduled.push({callback, interval});
@@ -94,7 +94,9 @@ try {
         {id:'codex-123',provider:'codex',title:'<b>Proje incelemesi</b>',project:'docket',model:'gpt-6.2-sol',canCompact:true,contextPercent:49},
         {id:'codex-123',provider:'opencode',title:'Build',model:'claude-sonnet-4-6',canCompact:true,contextPercent:50},
         {id:'claude-1',provider:'claude',title:'Claude',canCompact:false,contextPercent:99},
-        {id:'gemini-1',provider:'gemini',title:'Gemini',canCompact:true,contextPercent:'90'}
+        {id:'gemini-1',provider:'gemini',title:'Gemini',canCompact:true,contextPercent:'90'},
+        {id:'cursor-1',provider:'cursor',title:'Cursor Agent',project:'docket',model:'claude-sonnet-4-6',canCompact:false},
+        {id:'antigravity-1',provider:'antigravity',title:'Antigravity CLI',project:'docket',model:'gemini-3',message:'idle',contextPercent:74,canCompact:false}
       ],
       approvals:[
         {id:'approval-1',provider:'codex',sessionId:'codex-123',title:'Komut onayı',reason:'<b>Testleri çalıştırayım mı?</b>',command:'<code>cargo test</code>'},
@@ -127,15 +129,21 @@ try {
   await click('.live-session-model summary');
   assert.match(await text('.live-session-model p'), /\/model/);
   assert.equal(await text('#liveSessionList > li:nth-child(2) .live-session-model'), 'claude-sonnet-4-6');
+  assert.equal(await evaluate('document.querySelectorAll("#liveSessionList .session-sub").length'), 7);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList .session-sub")).some(row => row.textContent === "Cursor · docket")'), true);
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Cursor Agent").querySelector("use").getAttribute("href")'), '#i-cursor');
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList .session-sub")).some(row => row.textContent === "Antigravity · docket · idle")'), true);
+  assert.equal(await text('#liveSessionList .live-session-context'), 'Bağlam %74');
+  assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Antigravity CLI").querySelectorAll("button").length'), 0);
   await evaluate('window.liveProviders.sessions.reverse(); window.scheduled.find(t => t.interval === 5000).callback()');
   assert.equal(await text('#liveSessionList .session-title'), '<b>Proje incelemesi</b>');
-  assert.equal(await text('#liveSessionCount'), '4 aktif');
+  assert.equal(await text('#liveSessionCount'), '6 aktif');
   assert.equal(await evaluate('document.querySelector("#decisionList").offsetHeight'), 0);
   assert.equal(await text('#chartTotal'), '1.200');
   assert.equal(await evaluate('document.querySelectorAll("#chart .bar").length'), 24);
   assert.equal(await evaluate('document.querySelectorAll("#chart .bar.is-missing").length'), 22);
   assert.deepEqual(await evaluate('Array.from(document.querySelector("#chartModel").options, option => option.text)'), [
-    'Tüm modeller', 'Model bilinmiyor', 'gpt-a', 'gpt-b'
+    'Tüm modeller', 'OpenCode · deepseek', 'gpt-a', 'gpt-b'
   ]);
   const selectModel = value => evaluate(`(() => {
     const select = document.querySelector('#chartModel');
@@ -147,16 +155,16 @@ try {
   await hoverLastHour();
   assert.match(await text('#chartTip strong'), /1.200 token/);
   assert.match(await text('#chartTip'), /gpt-a · 700 token/);
-  assert.match(await text('#chartTip'), /gpt-b · 400 token/);
-  assert.match(await text('#chartTip'), /Model bilinmiyor · 100 token/);
+  assert.match(await text('#chartTip'), /gpt-b · 350 token/);
+  assert.match(await text('#chartTip'), /OpenCode · deepseek · 150 token/);
   await selectModel('model:gpt-a');
   assert.equal(await text('#chartTotal'), '700');
   await hoverLastHour();
   assert.match(await text('#chartTip'), /gpt-a · 700 token/);
   assert.doesNotMatch(await text('#chartTip'), /gpt-b/);
   assert.equal(await evaluate('document.querySelectorAll("#chart .bar.is-missing").length'), 22);
-  await selectModel('model:');
-  assert.equal(await text('#chartTotal'), '100');
+  await selectModel('model:OpenCode · deepseek');
+  assert.equal(await text('#chartTotal'), '150');
   assert.equal(await text('#liveQuota .quota-value strong'), '0');
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".tabs")).display'), 'none');
   assert.ok(await evaluate('document.querySelector("[data-setting=opaque]")'), 'Opak seçeneği bulunmalı');
@@ -164,7 +172,7 @@ try {
   await evaluate('window.scheduled.find(t => t.interval === 60000).callback()');
   await sleep(650);
   assert.equal(await evaluate('window.nativeCalls.filter(c => c.command === "get_codex_usage").length'), 2);
-  assert.equal(await text('#chartTotal'), '100', 'Yenileme seçili modeli korumalı');
+  assert.equal(await text('#chartTotal'), '150', 'Yenileme seçili modeli korumalı');
   await selectModel('');
   assert.equal(await text('#chartTotal'), '1.200');
   assert.equal(await evaluate('document.querySelector("#toast").hidden'), true, 'Otomatik yenileme sessiz olmalı');
@@ -175,7 +183,7 @@ try {
   await click(`${pending} .live-approval-target summary`);
   assert.match(await text(`${pending} .live-approval-target`), /<code>cargo test<\/code>/);
   assert.equal(await text('#liveSessionList > li:last-child .live-approval-question'), '/tmp/target');
-  assert.equal(await evaluate('new Set(Array.from(document.querySelectorAll(".live-provider-icon use"), icon => icon.getAttribute("href"))).size'), 5);
+  assert.equal(await evaluate('new Set(Array.from(document.querySelectorAll(".live-provider-icon use"), icon => icon.getAttribute("href"))).size'), 6);
   await click(`${pending} .btn-primary`);
   assert.equal(await evaluate(`window.nativeCalls.some(c => c.command === 'answer_live_approval' &&
     c.args.provider === 'codex' && c.args.id === 'approval-1' && c.args.decision === 'accept')`), true);
@@ -203,7 +211,7 @@ try {
   await evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
   await click('[data-action="refresh"]');
   await sleep(650);
-  assert.match(await text('#toast'), /Codex verisi alınamadı/);
+  assert.match(await text('#toast'), /Kullanım verisi alınamadı/);
   assert.equal(await evaluate(`(() => {
     const bounds = document.querySelector('#toast').getBoundingClientRect();
     return bounds.top >= 0 && bounds.top < 64 && bounds.bottom <= innerHeight;
@@ -217,7 +225,7 @@ try {
     window.codexUsageError = false;
     window.liveProviders = {status:'available',sessions:[],approvals:[]};
     window.codexUsage = {quota:{status:'unavailable',data:null},usage:{status:'available',data:[
-      ...window.codexUsage.usage.data.slice(0,-1), {timestamp:1795762800,tokens:1800}
+      ...window.codexUsage.usage.data.slice(0,-1), {timestamp:1795762800,tokens:1800,models:{'gpt-a':1800}}
     ]}};
   })()`);
   await click('[data-action="refresh"]');

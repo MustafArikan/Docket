@@ -58,17 +58,19 @@ Node.js 22+, Rust stable ve Xcode Command Line Tools gerekir. Uygulamayı geliş
 
 - **Codex:** Linux ve macOS’ta Docket yerel App Server kontrol soketini otomatik bulur. Sunucunun yüklü ana oturumlarını gösterir ve çalışan oturumların desteklenen izin isteklerine otomatik abone olur. Her izin kendi oturumu altında yanıtlanır. Boşta olan oturumda Compact işlemi kullanılabilir. Sunucunun oturumu bellekten çıkarması gecikirse kapanan oturum kısa süre listede kalabilir.
 - **OpenCode:** OpenCode 2.4.2’de [TUI eklentisi](integrations/opencode/README.md), aynı yerel servisi kullanan her terminalin ekrandaki sohbetini boşta da gösterir. Model adı ve izinler servisten okunur. Adres değişirse `live-providers.json` dosyasındaki `openCodeUrl` alanını güncelle. Fedora’da dosya `~/.config/dev.mustafarikan.docket/` altında bulunur. Güncel adresi `opencode service status` verir.
-- **Claude Code:** `claude agents --json` destekleyen sürümlerde çalışan ve boşta olan açık oturumlar okunur. Buradan izin ve Compact işlemi henüz desteklenmiyor.
-- **Gemini CLI ve Antigravity:** Canlı oturum entegrasyonu henüz yok.
+- **Claude Code:** `claude agents --json` destekleyen sürümlerde çalışan ve boşta olan açık oturumlar okunur; model adı yerel oturum meta verisinden gösterilebilir. Son 24 saatlik grafiğe Claude token kullanımı da eklenir. Docket transcript içeriğini göstermez. İzin onayı ve Compact yerel arayüzde desteklenmiyor. [Araştırma ve sınırlar](docs/claude-integration-research.md).
+- **Cursor:** İsteğe bağlı [Cursor hook kurulumu](integrations/cursor/README.md), kurulumdan sonra açılan yerel Agent oturumlarını ve model adını gösterir. İstem, dosya, token veya onay verisi göndermez; oturumu kontrol etmez.
+- **Antigravity CLI:** İsteğe bağlı [statusLine kurulumu](integrations/antigravity/README.md), CLI oturumunun durumunu ve bağlam kullanım yüzdesini gösterir. IDE oturumlarını izlemez; onay/Compact ve kesin token kullanımı sağlamaz.
+- **Gemini CLI:** Canlı oturum bağlantısı henüz desteklenmiyor.
 
-## Codex kullanımı
+## Kota ve model kullanımı
 
-Codex CLI'ı kur ve kendi istemcisinden hesabına giriş yap. Docket kota için Codex app-server kullanır. Saatlik grafik, Codex oturum kayıtlarındaki token sayaçlarından beslenir. Standart Codex dizini veya `CODEX_HOME` kullanılır. Grafik tüm modelleri veya seçilen modelin kullanımını gösterir. Veri alınamayan saat grafikte ayrı görünür.
+Codex CLI'ı kur ve kendi istemcisinden hesabına giriş yap. Docket kota için Codex app-server kullanır. Saatlik grafik, standart Codex dizinindeki veya `CODEX_HOME` altındaki oturum kayıtlarını, OpenCode 2.x'in yerel veritabanındaki tamamlanan yanıtları ve Claude Code'un yerel assistant kullanım meta verisini toplar. Ham transcript içeriği grafiğe aktarılmaz. Claude transcript biçimi sürüme bağlı olduğundan tanınmayan kayıtlar eksik veri olarak kalabilir. Cursor ve Antigravity bu grafiğe token sayısı sağlamaz. Grafik tüm modelleri veya seçilen modelin kullanımını gösterir. OpenCode modelleri listede `OpenCode · model adı`; Claude modelleri `Claude · model adı` biçiminde görünür. Veri alınamayan saat grafikte ayrı görünür.
 
 ## Davranış
 
 - **Sabitle:** konum/sürükleme ve boyutlandırma kilitlenir; odak başka uygulamaya geçtiğinde panel açık kalır. Yeniden gösterme görünür konum/boyutu değiştirmez. Bu aşamada sabitleme yeniden başlatmada sıfırlanır.
-- **Üstte göster:** Ayarlar içindeki ayrı seçenek, Windows'ta diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. Kontrol Windows'ta sunulur.
+- **Üstte göster:** Windows'ta Ayarlar içindeki seçenek paneli diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. GNOME Wayland'da Docket başlığına sağ tıklayıp pencere menüsünden **Her Zaman Üstte** seçeneğini aç.
 - **Görünüm:** Windows çerçevesi yoktur; üstteki DOCKET alanından sürüklenir. Windows ve Linux'ta varsayılan panel yarı saydamdır. Ayarlar içindeki Opak panel ve Aydınlık tema tercihleri yeniden açılışta korunur.
 - **Kaydırma:** sağ kaydırma çubuğu gizlidir; tekerlek ve klavye ile kaydırma korunur.
 - **Yenileme:** ilk açılışta ve her 60 saniyede Codex verisi okunur. Manuel yenileme düğmesi de aynı okumayı başlatır.
