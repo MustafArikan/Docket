@@ -79,6 +79,8 @@ fn read_sessions_from(directory: &Path, now: u64) -> Result<Vec<super::Session>,
             can_compact: false,
             context_percent: None,
             message: Some(if row.status == "working" { "Çalışıyor" } else { "Boşta" }),
+            pid: None,
+            terminal_compact: false,
         });
     }
     Ok(sessions)

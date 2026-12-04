@@ -116,7 +116,17 @@ export function bindLiveProviders(desktop, showToast) {
     const context = Number.isFinite(session.contextPercent) && session.contextPercent >= 0 && session.contextPercent <= 100
       ? session.contextPercent : null;
     const command = compactCommands[session.provider];
-    if (!session.canCompact && command && context !== null && context >= 50) {
+    if (!session.canCompact && command === "/compact" && session.terminalCompact && context !== null && context >= 50) {
+      // Docket types /compact into the agent's tmux pane; Rust re-checks idle state and the pane.
+      const idle = session.message === "Boşta" && !approvals.length;
+      const button = action("Compact et", "btn-small live-compact", () => {
+        if (idle) send("send_compact_to_terminal", data, key, "/compact terminale gönderildi.");
+      });
+      button.disabled = busy.has(key) || !idle;
+      button.title = idle ? "/compact komutunu oturumun tmux paneline gönderir" : "Oturum boşta olunca compact edilebilir";
+      button.setAttribute("aria-label", `${providerNames[session.provider]} oturumunu terminalde compact et`);
+      header.append(button);
+    } else if (!session.canCompact && command && context !== null && context >= 50) {
       const button = action(`${command} kopyala`, "btn-small live-compact", async () => {
         showToast(await copyText(command)
           ? `${command} komutu kopyalandı, terminale yapıştır`

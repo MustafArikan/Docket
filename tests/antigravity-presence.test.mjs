@@ -21,12 +21,14 @@ test("status reporter stores only session metadata and skips unsafe IDs", async 
   };
   try {
     const { report } = await import(`${reporter.href}?test=${Date.now()}`);
-    report(payload, reportDir);
+    report(payload, reportDir, { pid: 4321, start: 99 });
     const stored = JSON.parse(fs.readFileSync(path.join(reportDir, "abc-123.json"), "utf8"));
     assert.equal(stored.project, "docket");
     assert.equal(stored.model, "Gemini Model");
     assert.equal(stored.context_percent, 40);
     assert.equal(stored.pending_confirmation, true);
+    assert.equal(stored.pid, 4321);
+    assert.equal(stored.pid_start, 99);
     assert.equal("email" in stored, false);
     assert.equal("transcript_path" in stored, false);
     assert.equal("total_input_tokens" in stored, false);
@@ -53,4 +55,21 @@ test("status reporter saves the documented gemini-weekly bucket as a weekly limi
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("status reporter finds the agy process above it, through a shell", async () => {
+  const { agyProcess } = await import(`${reporter.href}?agy=${Date.now()}`);
+  const stat = (pid, name, ppid, start) => `${pid} (${name}) S ${ppid} ${Array.from({ length: 17 }, () => 0).join(" ")} ${start} 0`;
+  const procs = {
+    30: stat(30, "sh", 20, 5),
+    20: stat(20, "agy", 10, 777),
+    10: stat(10, "tmux: server", 1, 1),
+    40: stat(40, "node", 10, 1),
+  };
+  const read = (pid) => { if (!procs[pid]) throw new Error("gone"); return procs[pid]; };
+  assert.deepEqual(agyProcess(30, read), { pid: 20, start: 777 });
+  assert.deepEqual(agyProcess(20, read), { pid: 20, start: 777 });
+  assert.equal(agyProcess(40, read), null, "no agy ancestor");
+  assert.equal(agyProcess(99, read), null, "unreadable process");
+  assert.equal(agyProcess(), null, "the test runner is not under agy");
 });

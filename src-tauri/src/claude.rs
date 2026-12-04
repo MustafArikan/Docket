@@ -26,6 +26,7 @@ pub struct Session {
     pub updated_at: i64,
     pub message: &'static str,
     pub context_percent: Option<f64>,
+    pub pid: u32,
 }
 
 pub async fn read_sessions() -> Result<Vec<Session>, String> {
@@ -114,6 +115,7 @@ fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
                     updated_at: row.started_at / 1000,
                     message,
                     context_percent: None,
+                    pid,
                 })
             })
             .collect(),

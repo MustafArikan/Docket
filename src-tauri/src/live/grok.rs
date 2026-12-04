@@ -96,6 +96,8 @@ fn session(home: &Path, presence: Option<&Path>, row: Active) -> Option<Session>
             Some(false) => Some("Boşta"),
             None => None,
         },
+        pid: Some(row.pid),
+        terminal_compact: false,
     })
 }
 
@@ -117,7 +119,7 @@ fn valid_id(id: &str) -> bool {
 
 /// A recycled pid is not the same process: Grok records the start time from /proc/<pid>/stat.
 #[cfg(target_os = "linux")]
-fn pid_alive(pid: u32, pid_start: Option<u64>) -> bool {
+pub(super) fn pid_alive(pid: u32, pid_start: Option<u64>) -> bool {
     let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return false;
     };
@@ -130,7 +132,7 @@ fn pid_alive(pid: u32, pid_start: Option<u64>) -> bool {
 
 // shortcut: no liveness check outside Linux, trusts Grok's own list; add a platform process probe if stale rows show up.
 #[cfg(not(target_os = "linux"))]
-fn pid_alive(_pid: u32, _pid_start: Option<u64>) -> bool {
+pub(super) fn pid_alive(_pid: u32, _pid_start: Option<u64>) -> bool {
     true
 }
 

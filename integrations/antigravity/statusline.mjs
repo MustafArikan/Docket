@@ -37,7 +37,24 @@ function projectName(cwd) {
   return clean(cwd.replaceAll("\\", "/").split("/").filter(Boolean).at(-1), 128);
 }
 
-export function report(payload, presenceDir = path.join(configDir(), "dev.mustafarikan.docket", "antigravity-presence")) {
+const readStat = (pid) => fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+
+// The agy process above this status line (possibly behind a shell), so Docket can find its tmux pane.
+// Its /proc start time lets Docket reject a recycled pid. Linux only; elsewhere null.
+export function agyProcess(pid = process.ppid, stat = readStat) {
+  for (let depth = 0; depth < 4 && pid > 1; depth += 1) {
+    let text;
+    try { text = stat(pid); } catch { return null; }
+    const close = text.lastIndexOf(")");
+    const name = text.slice(text.indexOf("(") + 1, close);
+    const fields = text.slice(close + 2).split(" ");
+    if (name === "agy") return { pid, start: Number(fields[19]) };
+    pid = Number(fields[1]);
+  }
+  return null;
+}
+
+export function report(payload, presenceDir = path.join(configDir(), "dev.mustafarikan.docket", "antigravity-presence"), agy = agyProcess()) {
   const sessionId = payload.conversation_id || payload.session_id;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return;
   const context = payload.context_window;
@@ -53,6 +70,8 @@ export function report(payload, presenceDir = path.join(configDir(), "dev.mustaf
     context_percent: contextPercent,
     pending_confirmation: payload.tool_confirmation_pending === true,
     observed_at: Date.now(),
+    pid: agy?.pid ?? null,
+    pid_start: Number.isSafeInteger(agy?.start) ? agy.start : null,
   };
   const bytes = Buffer.from(JSON.stringify(record));
   if (bytes.length > MAX_REPORT) return;

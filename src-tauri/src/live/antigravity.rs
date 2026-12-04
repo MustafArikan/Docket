@@ -26,6 +26,9 @@ struct Presence {
     #[serde(default)]
     pending_confirmation: bool,
     observed_at: u128,
+    /// The agy process that ran the status line, with its /proc start time.
+    pid: Option<u32>,
+    pid_start: Option<u64>,
 }
 
 pub(super) fn read_sessions() -> Result<Vec<Session>, String> {
@@ -120,7 +123,16 @@ fn read_report(path: &Path, now: u128) -> Option<Session> {
         can_compact: false,
         context_percent,
         message,
+        pid: report.pid.filter(|&pid| is_agy(pid, report.pid_start)),
+        terminal_compact: false,
     })
+}
+
+/// A presence file outlives its process: only a live agy with the same start time counts.
+fn is_agy(pid: u32, pid_start: Option<u64>) -> bool {
+    pid_start.is_some()
+        && super::grok::pid_alive(pid, pid_start)
+        && fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim_end() == "agy")
 }
 
 fn valid_id(id: &str) -> bool {
@@ -167,6 +179,7 @@ mod tests {
         assert_eq!(sessions[0].message, Some("Onay isteği · yalnızca görüntüleme"));
         assert_eq!(sessions[0].context_percent, Some(37.5));
         assert!(!sessions[0].can_compact);
+        assert_eq!(sessions[0].pid, None, "no pid reported");
         fs::remove_dir_all(directory).unwrap();
     }
 
@@ -192,6 +205,17 @@ mod tests {
 
         assert!(read_reports(&directory, now).unwrap().is_empty());
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_live_agy_process_is_trusted() {
+        let own = std::process::id();
+        let stat = fs::read_to_string(format!("/proc/{own}/stat")).unwrap();
+        let start = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap().parse().ok();
+        assert!(!is_agy(own, start), "the test binary is not agy");
+        assert!(!is_agy(own, None), "no start time, no trust");
+        assert!(!is_agy(u32::MAX, Some(1)));
     }
 
     fn temp_directory() -> PathBuf {

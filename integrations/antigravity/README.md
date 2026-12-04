@@ -29,9 +29,9 @@ Start or resume an Antigravity CLI session. On the next status change, Docket cr
 
 ## Data and limits
 
-The reporter writes one small JSON file per conversation under the Docket app config directory (`dev.mustafarikan.docket/antigravity-presence`). It keeps only the session ID, title, project basename, model label, agent state, context-window used percentage, the pending-confirmation boolean, and the time reported. It does not save transcript paths, email addresses, token counts, prompts, credentials, or approval details. Files are written with user-only permissions and atomically replaced.
+The reporter writes one small JSON file per conversation under the Docket app config directory (`dev.mustafarikan.docket/antigravity-presence`). It keeps only the session ID, title, project basename, model label, agent state, context-window used percentage, the pending-confirmation boolean, and the time reported. It also records the parent `agy` process ID and its start time so Docket can find the session's tmux pane: when agy runs inside tmux and is idle, Docket's "Compact et" types `/compact` and Enter into that pane; otherwise it copies `/compact`. It does not save transcript paths, email addresses, token counts, prompts, credentials, or approval details. Files are written with user-only permissions and atomically replaced.
 
-Docket shows the pending-confirmation flag as read-only status. It cannot approve or reject that request, compact the conversation, or infer exact billed token use from this callback. Google documents the callback as running when agent state changes, not as a periodic heartbeat; Docket therefore treats reports older than 15 minutes as stale. A long-idle open CLI may disappear until its next state change.
+Docket shows the pending-confirmation flag as read-only status. It cannot approve or reject that request or infer exact billed token use from this callback. Google documents the callback as running when agent state changes, not as a periodic heartbeat; Docket therefore treats reports older than 15 minutes as stale. A long-idle open CLI may disappear until its next state change.
 
 ## Weekly limit
 

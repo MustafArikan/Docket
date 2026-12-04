@@ -17,6 +17,7 @@ mod antigravity;
 pub mod approvals;
 mod cursor;
 mod grok;
+mod terminal;
 
 const SETTINGS_FILE: &str = "live-providers.json";
 
@@ -52,6 +53,11 @@ struct Session {
     can_compact: bool,
     context_percent: Option<f64>,
     message: Option<&'static str>,
+    /// The agent's own process, for finding its tmux pane; never sent to the UI.
+    #[serde(skip)]
+    pid: Option<u32>,
+    /// `/compact` can be typed into the agent's tmux pane.
+    terminal_compact: bool,
 }
 
 #[derive(Serialize)]
@@ -228,6 +234,7 @@ pub async fn get_live_provider_state(
         }
     }
     add_hook_approvals(&mut snapshot);
+    mark_terminal_panes(&mut snapshot.sessions).await;
     snapshot.status = if snapshot.providers.iter().any(|p| p.status == "available") {
         "available"
     } else {
@@ -274,6 +281,53 @@ fn add_hook_approvals(snapshot: &mut LiveSnapshot) {
             can_accept: approvals::can_accept(request.provider),
         });
     }
+}
+
+async fn mark_terminal_panes(sessions: &mut [Session]) {
+    if !sessions.iter().any(|session| session.pid.is_some()) {
+        return;
+    }
+    let panes = terminal::list_panes().await;
+    for session in sessions {
+        session.terminal_compact = session
+            .pid
+            .is_some_and(|pid| terminal::find_pane(pid, &panes, terminal::parent_pid).is_some());
+    }
+}
+
+/// The agent pid of an idle session with no pending approval; a busy prompt would queue or mangle `/compact`.
+fn idle_terminal_session(snapshot: &LiveSnapshot, id: &str) -> Result<u32, String> {
+    let session = snapshot
+        .sessions
+        .iter()
+        .find(|session| session.id == id)
+        .ok_or_else(|| "Oturum artık açık değil.".to_owned())?;
+    if session.message != Some("Boşta") || snapshot.approvals.iter().any(|approval| approval.session_id == id) {
+        return Err("Oturum boşta değil. İş bitince yeniden dene.".into());
+    }
+    session
+        .pid
+        .ok_or_else(|| "Oturumun terminali bulunamadı. /compact komutunu kopyala.".to_owned())
+}
+
+/// Types `/compact` + Enter into the agent's tmux pane, resolved again here: the UI never names a pane.
+#[tauri::command]
+pub async fn send_compact_to_terminal(provider: String, id: String) -> Result<(), String> {
+    let (sessions, _) = match provider.as_str() {
+        "claude" => read_claude().await?,
+        "grok" => read_grok().await?,
+        "antigravity" => read_antigravity().await?,
+        _ => return Err("Bu sağlayıcı terminalden compact desteklemiyor.".into()),
+    };
+    let mut snapshot = LiveSnapshot {
+        sessions,
+        ..LiveSnapshot::default()
+    };
+    add_hook_approvals(&mut snapshot);
+    let pid = idle_terminal_session(&snapshot, &id)?;
+    let pane = terminal::find_pane(pid, &terminal::list_panes().await, terminal::parent_pid)
+        .ok_or_else(|| "Oturum bir tmux panelinde çalışmıyor. /compact komutunu kopyala.".to_owned())?;
+    terminal::send_compact(&pane).await
 }
 
 fn codex_session_id(connection: &str, thread: &str) -> String {
@@ -370,6 +424,8 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
             updated_at: session.updated_at,
             can_compact: session.can_compact,
             context_percent: session.context_percent,
+            pid: None,
+            terminal_compact: false,
             message: session
                 .compact_status
                 .map(|status| match status {
@@ -418,6 +474,8 @@ async fn read_claude() -> Result<ProviderRows, String> {
                 can_compact: false,
                 context_percent: session.context_percent,
                 message: Some(session.message),
+                pid: Some(session.pid),
+                terminal_compact: false,
             })
             .collect(),
         Vec::new(),
@@ -461,6 +519,8 @@ async fn read_open_code(connection: &Connection) -> Result<ProviderRows, String>
             can_compact: session.can_compact,
             context_percent: None,
             message: None,
+            pid: None,
+            terminal_compact: false,
         })
         .collect();
     let presence_enabled = client.presence_enabled().await;
@@ -501,6 +561,59 @@ mod tests {
         assert_eq!(risky.approval_scope, approvals::Scope::Risky);
         let saved = serde_json::to_string(&risky).unwrap();
         assert!(saved.contains(r#""approvalScope":"risky""#), "{saved}");
+    }
+
+    fn session(id: &str, message: Option<&'static str>, pid: Option<u32>) -> Session {
+        Session {
+            id: id.into(),
+            provider: "claude",
+            title: String::new(),
+            project: None,
+            model: None,
+            updated_at: 0,
+            can_compact: false,
+            context_percent: None,
+            message,
+            pid,
+            terminal_compact: true,
+        }
+    }
+
+    #[test]
+    fn terminal_compact_needs_an_idle_session_without_approvals() {
+        let mut snapshot = LiveSnapshot {
+            sessions: vec![
+                session("idle", Some("Boşta"), Some(10)),
+                session("busy", Some("Çalışıyor"), Some(11)),
+                session("unknown", None, Some(12)),
+                session("asking", Some("Boşta"), Some(13)),
+                session("no-pid", Some("Boşta"), None),
+            ],
+            ..LiveSnapshot::default()
+        };
+        snapshot.approvals.push(Approval {
+            id: "a".into(),
+            session_id: "asking".into(),
+            provider: "claude",
+            title: "Bash".into(),
+            command: None,
+            reason: None,
+            cwd: None,
+            resource: None,
+            can_accept: true,
+        });
+        assert_eq!(idle_terminal_session(&snapshot, "idle"), Ok(10));
+        for id in ["busy", "unknown", "asking"] {
+            assert_eq!(
+                idle_terminal_session(&snapshot, id),
+                Err("Oturum boşta değil. İş bitince yeniden dene.".into()),
+                "{id}"
+            );
+        }
+        assert!(idle_terminal_session(&snapshot, "no-pid").is_err());
+        assert_eq!(idle_terminal_session(&snapshot, "gone"), Err("Oturum artık açık değil.".into()));
+        assert!(serde_json::to_string(&snapshot.sessions[0]).unwrap().contains(r#""terminalCompact":true"#));
+        assert!(!serde_json::to_string(&snapshot.sessions[0]).unwrap().contains("pid"));
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub fn run() {
             live::set_live_provider_settings,
             live::answer_live_approval,
             live::compact_live_session,
+            live::send_compact_to_terminal,
             widget::get_window_state,
             widget::set_pinned,
             widget::set_always_on_top,

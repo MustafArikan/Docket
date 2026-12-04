@@ -106,7 +106,7 @@ try {
       sessions:[
         {id:'codex-123',provider:'codex',title:'<b>Proje incelemesi</b>',project:'docket',model:'gpt-6.2-sol',canCompact:true,contextPercent:49},
         {id:'codex-123',provider:'opencode',title:'Build',model:'claude-sonnet-4-6',canCompact:true,contextPercent:50},
-        {id:'claude-1',provider:'claude',title:'Claude',canCompact:false,contextPercent:99},
+        {id:'claude-1',provider:'claude',title:'Claude',canCompact:false,contextPercent:99,terminalCompact:true,message:'Boşta'},
         {id:'gemini-1',provider:'gemini',title:'Gemini',canCompact:true,contextPercent:'90'},
         {id:'cursor-1',provider:'cursor',title:'Cursor Agent',project:'docket',model:'claude-sonnet-4-6',canCompact:false},
         {id:'antigravity-1',provider:'antigravity',title:'Antigravity CLI',project:'docket',model:'gemini-3',message:'idle',contextPercent:74,canCompact:false},
@@ -134,6 +134,7 @@ try {
         ...window.liveProviders, approvals:window.liveProviders.approvals.filter(approval => approval.id !== args.id)
       };
       if (command === 'compact_live_session') return;
+      if (command === 'send_compact_to_terminal') return;
       if (command === 'set_live_provider_settings') return;
     } } };
   ` });
@@ -158,13 +159,29 @@ try {
   assert.deepEqual(await rowButtons('<b>Proje incelemesi</b>'), ['Compact et'], '%50 altı: compact ⋯ menüsünde');
   assert.equal(await evaluate(`${liveRow('<b>Proje incelemesi</b>')}.querySelector(".live-session-menu .live-compact") !== null`), true);
   assert.equal(await evaluate(`${liveRow('Build')}.querySelector(".session > .live-compact")?.textContent`), 'Compact et', '%50 ve üstü: gerçek compact görünür');
-  assert.deepEqual(await rowButtons('Claude'), ['/compact kopyala']);
+  assert.deepEqual(await rowButtons('Claude'), ['Compact et'], 'tmux panelindeki ajan: doğrudan compact');
+  assert.equal(await evaluate(`${liveRow('Claude')}.querySelector(".live-compact").disabled`), true, 'Onay beklerken compact kapalı');
+  assert.equal(await evaluate(`${liveRow('Claude')}.querySelector(".live-compact").title`), 'Oturum boşta olunca compact edilebilir');
   assert.deepEqual(await rowButtons('Antigravity CLI'), ['/compact kopyala']);
   assert.deepEqual(await rowButtons('Cursor Agent'), [], 'Cursor bağlamı bilinmiyor: düğme yok');
   await evaluate(`${liveRow('Antigravity CLI')}.querySelector(".live-compact").click()`);
   await sleep(50);
   assert.equal(await text('#toast'), '/compact komutu kopyalandı, terminale yapıştır');
   assert.deepEqual(await evaluate('window.copied'), ['/compact']);
+  await evaluate(`window.savedLive = window.liveProviders; window.liveProviders = {...window.liveProviders, approvals: window.liveProviders.approvals.filter(a => a.id !== 'approval-3')};
+    window.scheduled.find(t => t.interval === 5000).callback()`);
+  await sleep(50);
+  assert.equal(await evaluate(`${liveRow('Claude')}.querySelector(".live-compact").disabled`), false, 'Boşta ve onaysız: etkin');
+  await evaluate(`${liveRow('Claude')}.querySelector(".live-compact").click()`);
+  await sleep(50);
+  assert.deepEqual(await evaluate('window.nativeCalls.find(c => c.command === "send_compact_to_terminal").args'), {provider:'claude', id:'claude-1'});
+  assert.equal(await text('#toast'), '/compact terminale gönderildi.');
+  await evaluate(`window.liveProviders = {...window.liveProviders, sessions: window.liveProviders.sessions.map(s => s.id === 'claude-1' ? {...s, message: 'Çalışıyor'} : s)};
+    window.scheduled.find(t => t.interval === 5000).callback()`);
+  await sleep(50);
+  assert.equal(await evaluate(`${liveRow('Claude')}.querySelector(".live-compact").disabled`), true, 'Çalışırken kapalı');
+  await evaluate('window.liveProviders = window.savedLive; window.scheduled.find(t => t.interval === 5000).callback()');
+  await sleep(50);
   await sleep(3100); // let the toast expire so later checks see a silent refresh
   assert.equal(await evaluate('window.nativeCalls.some(c => c.command === "compact_live_session")'), false, 'Kopyalama düğmesi IPC çağırmaz');
   assert.equal(await rowText('Antigravity CLI', '.live-session-context'), 'Bağlam %74');
@@ -276,8 +293,8 @@ try {
   await click('#liveSessionList > li:nth-child(2) .live-compact');
   assert.equal(await evaluate(`window.nativeCalls.some(c => c.command === 'compact_live_session' &&
     c.args.provider === 'opencode' && c.args.id === 'codex-123')`), true);
-  assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(3) .session button").textContent'), '/compact kopyala',
-    'Claude dışarıdan compact edilemez: komut kopyalanır');
+  assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(3) .session button").textContent'), 'Compact et',
+    'tmux panelindeki Claude: Docket /compact gönderir (tmux dışı satırlar kopyalar)');
   assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(4) .live-session-menu").open'), false);
   await evaluate('window.codexUsageError = true; window.liveProviders = null');
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 416, height: 260, deviceScaleFactor: 1, mobile: false });

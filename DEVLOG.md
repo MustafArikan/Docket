@@ -1,5 +1,16 @@
 # Docket — devam notları
 
+## 4 Aralık 2026 — çoklu ajan: limit, onay, token, compact
+
+- CI windows/macos `verify` kırmızısının nedeni CSS değil test harness yarışıydı: `Page.navigate` yeni belge yüklenmeden dönüyor, ölçüm `.embed` sınıfı eklenmeden yapılıyordu (416-40=376, 420-40=380). `tests/browser.mjs` düzeltildi.
+- Üst bölüm "Kalan limit": kurulu her ajan için 5 saatlik ve haftalık pencere. Claude (status line `rate_limits`), Antigravity (`agy usage`, yalnız haftalık), Grok (`grok usage`, tek dönem), OpenCode Zen free (veritabanındaki `FreeUsageLimitError` kayıtlarından açılış saati). Cursor için yerel kaynak yok.
+- Grok CLI adaptörü: oturumlar, bağlam, limit, token.
+- Ortak onay köprüsü: Claude (PermissionRequest), Cursor (shell/MCP), Antigravity (PreToolUse) için İzin ver/Reddet; Grok yalnızca Reddet/Devam. Docket kapalıysa veya hata olursa ajanın kendi istemi çıkar. "Sadece riskli" kapsam ayarı.
+- Token grafiğine Grok, Antigravity ve Cursor eklendi. Her oturumda bağlam yüzdesi; %50'de compact düğmesi. tmux içindeki Claude/Grok/Antigravity oturumlarına Docket `/compact` gönderir.
+- Kullanıcı ayarlarına kurulanlar (yedekler `*.bak-docket-20261204*`): `~/.claude/settings.json` (statusLine, PermissionRequest), `~/.cursor/hooks.json`, `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/config/hooks.json`, `~/.grok/config.toml`, `~/.grok/hooks/docket.json`.
+- Doğrulama (Fedora): Rust 59/59, JS 41/41, verify PASS. Claude onayı canlıda denendi. agy ve Grok onayları karar dosyasıyla denendi. Cursor onayı ve panoya kopyalama canlıda denenmedi.
+- Açık: OpenCode ve Cursor bağlam yüzdesi yok; Cursor "İzin ver"in Cursor istemini atladığı doğrulanmadı.
+
 ## 15 Kasım 2026 — Docket adı
 
 - Ürün adı **Docket** oldu: yerel klasör `C:\Users\Mustafa\docket`, npm paketi `docket`, Rust paketi/kütüphanesi `docket` / `docket_lib`, Tauri ürün adı `Docket`, kimlik `dev.mustafarikan.docket`.
