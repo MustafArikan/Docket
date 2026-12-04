@@ -47,6 +47,9 @@
     <symbol id="i-antigravity" viewBox="0 0 24 24">
       <path d="M3 18C6 18 6 6 12 6s6 12 9 12" stroke-width="3"></path>
     </symbol>
+    <symbol id="i-grok" viewBox="0 0 24 24">
+      <path d="M5 19 19 5M9 5a7 7 0 1 0 10 10"></path>
+    </symbol>
     <symbol id="i-link" viewBox="0 0 24 24">
       <path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11.6 6.7"></path>
       <path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.3 2.3a4 4 0 0 0 5.7 5.7l1.2-1.2"></path>
@@ -109,45 +112,13 @@
 
         <p class="demo-notice" data-demo-only>Örnek veri · ajan işlemleri simülasyondur.</p>
 
-        <section class="quota" aria-labelledby="quotaHeading" data-demo-only>
+        <section class="quota" aria-labelledby="limitsHeading">
           <div class="section-bar">
-            <h2 class="section-title" id="quotaHeading">Kalan kota</h2>
-            <span class="section-meta">abonelik · sıfırlanma</span>
+            <h2 class="section-title" id="limitsHeading">Kalan limit</h2>
+            <span class="section-meta">kalan · sıfırlanma</span>
           </div>
-          <div class="quota-grid">
-            <article class="quota-cell" aria-label="Codex, 5 saatlik pencere, yüzde 62 kaldı">
-              <div class="quota-top"><span class="quota-name">Codex</span><span class="quota-window">5s</span></div>
-              <div class="quota-value"><strong>62</strong><span>% kaldı</span></div>
-              <div class="meter"><span style="width:62%"></span></div>
-              <div class="quota-foot"><span>2s 14d</span><span>hafta 84%</span></div>
-            </article>
-            <article class="quota-cell is-low" aria-label="Claude, 5 saatlik pencere, yüzde 31 kaldı">
-              <div class="quota-top"><span class="quota-name">Claude</span><span class="quota-window">5s</span></div>
-              <div class="quota-value"><strong>31</strong><span>% kaldı</span></div>
-              <div class="meter"><span style="width:31%"></span></div>
-              <div class="quota-foot"><span>3s 02d</span><span>hafta 57%</span></div>
-            </article>
-            <article class="quota-cell" aria-label="Gemini, günlük pencere, yüzde 74 kaldı">
-              <div class="quota-top"><span class="quota-name">Gemini</span><span class="quota-window">gün</span></div>
-              <div class="quota-value"><strong>74</strong><span>% kaldı</span></div>
-              <div class="meter"><span style="width:74%"></span></div>
-              <div class="quota-foot"><span>günlük</span><span>06:00</span></div>
-            </article>
-            <article class="quota-cell" aria-label="Caveman, 25 bin karar kaldı">
-              <div class="quota-top"><span class="quota-name">Caveman</span><span class="quota-window">free</span></div>
-              <div class="quota-value"><strong>25k</strong><span>karar</span></div>
-              <div class="meter"><span style="width:100%"></span></div>
-              <div class="quota-foot"><span>free</span><span>17 Kas</span></div>
-            </article>
-          </div>
-        </section>
-
-        <section class="quota" aria-labelledby="liveQuotaHeading" data-desktop-only hidden>
-          <div class="section-bar">
-            <h2 class="section-title" id="liveQuotaHeading">Codex kotası</h2>
-          </div>
-          <div class="quota-grid" id="liveQuota" hidden></div>
-          <p class="source-status" id="quotaStatus" role="status">Kota okunuyor…</p>
+          <ul class="limit-list" id="agentLimits" aria-labelledby="limitsHeading"></ul>
+          <p class="source-status" id="quotaStatus" role="status" data-desktop-only hidden>Limitler okunuyor…</p>
         </section>
 
         <section class="chart-section" id="chartSection" aria-labelledby="chartHeading">
@@ -347,21 +318,6 @@
             </article>
           </div>
         </section>
-
-        <div class="disconnected" data-demo-only>
-          <div class="disconnected-item">
-            <span class="agent-key" aria-hidden="true">CL</span>
-            <span class="disconnected-name">Claude</span>
-            <span class="disconnected-state">giriş yok</span>
-            <button class="link-btn" type="button" data-action="connect-claude">Bağlan</button>
-          </div>
-          <div class="disconnected-item">
-            <span class="agent-key" aria-hidden="true">GM</span>
-            <span class="disconnected-name">Gemini</span>
-            <span class="disconnected-state">oturum yok</span>
-            <button class="link-btn" type="button" data-action="connect-gemini">Bağlan</button>
-          </div>
-        </div>
 
         <footer class="statusbar" data-demo-only>
           <span class="live">Örnek görünüm</span>

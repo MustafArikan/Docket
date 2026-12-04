@@ -89,7 +89,7 @@ fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
                 let message = match row.status.as_deref()? {
                     "idle" => "Boşta",
                     "waiting" => "Bekliyor",
-                    "busy" => return None,
+                    "busy" => "Çalışıyor",
                     _ => return None,
                 };
                 let pid = row.pid.filter(|&pid| pid != 0)?;
@@ -254,7 +254,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keeps_idle_process_visible_and_ignores_busy_rows() {
+    fn keeps_idle_and_busy_processes_visible() {
         let rows = claude_sessions(
             br#"[
                 {"sessionId":"idle-id","pid":123,"cwd":"/work/docket","name":"","status":"idle","startedAt":2000},
@@ -262,7 +262,9 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].id, "124:busy-id");
+        assert_eq!(rows[1].message, "Çalışıyor");
         assert_eq!(rows[0].id, "123:idle-id");
         assert_eq!(rows[0].title, "Claude Code oturumu");
         assert_eq!(rows[0].project.as_deref(), Some("docket"));

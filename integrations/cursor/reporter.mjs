@@ -88,7 +88,9 @@ function atomicWrite(target, data, directory) {
   }
 }
 
-export function report(event, root = configDir()) {
+export function report(event, root = configDir(), env = process.env) {
+  // Grok also runs ~/.cursor/hooks.json; its sessions are read from Grok's own files instead.
+  if (env.GROK_SESSION_ID || env.GROK_HOOK_EVENT) return;
   const eventName = event?.hook_event_name;
   const sessionId = event?.conversation_id || event?.session_id;
   if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) return;

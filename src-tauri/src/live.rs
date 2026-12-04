@@ -15,6 +15,7 @@ use crate::{
 
 mod antigravity;
 mod cursor;
+mod grok;
 
 const SETTINGS_FILE: &str = "live-providers.json";
 
@@ -195,12 +196,13 @@ pub async fn get_live_provider_state(
     state: State<'_, LiveProviders>,
 ) -> Result<LiveSnapshot, String> {
     let connection = state.connection.lock().await;
-    let (codex, open_code, claude, cursor, antigravity) = futures_util::join!(
+    let (codex, open_code, claude, cursor, antigravity, grok) = futures_util::join!(
         read_codex(&state.codex, &connection.settings),
         read_open_code(&connection),
         read_claude(),
         read_cursor(),
         read_antigravity(),
+        read_grok(),
     );
     let mut snapshot = LiveSnapshot::default();
     for (id, result) in [
@@ -209,6 +211,7 @@ pub async fn get_live_provider_state(
         ("claude", claude),
         ("cursor", cursor),
         ("antigravity", antigravity),
+        ("grok", grok),
     ] {
         match result {
             Ok((sessions, approvals)) => {
@@ -218,12 +221,6 @@ pub async fn get_live_provider_state(
             }
             Err(error) => snapshot.providers.push(Provider::status(id, Some(error))),
         }
-    }
-    for id in ["gemini"] {
-        snapshot.providers.push(Provider::status(
-            id,
-            Some("Canlı oturum bağlantısı henüz desteklenmiyor.".into()),
-        ));
     }
     snapshot.status = if snapshot.providers.iter().any(|p| p.status == "available") {
         "available"
@@ -394,6 +391,13 @@ async fn read_antigravity() -> Result<ProviderRows, String> {
     tokio::task::spawn_blocking(antigravity::read_sessions)
         .await
         .map_err(|_| "Antigravity oturum bildirimi okunamadı.".to_owned())?
+        .map(|sessions| (sessions, Vec::new()))
+}
+
+async fn read_grok() -> Result<ProviderRows, String> {
+    tokio::task::spawn_blocking(grok::read_sessions)
+        .await
+        .map_err(|_| "Grok oturumları okunamadı.".to_owned())?
         .map(|sessions| (sessions, Vec::new()))
 }
 

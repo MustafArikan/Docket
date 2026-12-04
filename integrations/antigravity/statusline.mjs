@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { limitWindow, limitsFile, writeLimits } from "../limits.mjs";
 
 const MAX_INPUT = 64 * 1024;
 const MAX_REPORT = 4096;
@@ -68,9 +69,21 @@ export function report(payload, presenceDir = path.join(configDir(), "dev.mustaf
   }
 }
 
+// Google documents one weekly bucket ("gemini-weekly") with remaining_fraction and an ISO reset_time.
+export function reportLimits(payload, file = limitsFile("antigravity"), now = Date.now()) {
+  const bucket = payload?.quota?.["gemini-weekly"];
+  const fraction = bucket?.remaining_fraction;
+  if (!bucket || bucket.disabled === true || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) return false;
+  const reset = Date.parse(bucket.reset_time);
+  const weekly = limitWindow((1 - fraction) * 100, Number.isFinite(reset) ? Math.floor(reset / 1000) : null);
+  return writeLimits(file, null, weekly, now);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
-    report(await readInput());
+    const payload = await readInput();
+    try { reportLimits(payload); } catch {}
+    report(payload);
   } catch {
     // Status-line reporting must not break Antigravity's interactive session.
   }

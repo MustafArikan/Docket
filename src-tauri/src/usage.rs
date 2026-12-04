@@ -4,6 +4,7 @@ use std::{
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicI64, Ordering},
     time::Duration,
 };
 
@@ -50,6 +51,31 @@ impl<T> Source<T> {
 pub struct CodexUsage {
     quota: Source<Quota>,
     usage: Source<Vec<HourPoint>>,
+    agents: Vec<AgentLimits>,
+}
+
+/// One installed coding agent and its last known 5-hour and weekly windows.
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentLimits {
+    id: &'static str,
+    five_hour: Option<LimitWindow>,
+    weekly: Option<LimitWindow>,
+    /// A single plan-wide window (Grok), with the plan's own name for it when given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    period: Option<LimitWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    period_name: Option<String>,
+    observed_at: Option<i64>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LimitWindow {
+    used_percent: f64,
+    resets_at: Option<i64>,
+    /// The window reset after this value was observed, so it no longer describes the current window.
+    stale: bool,
 }
 
 #[derive(Serialize)]
@@ -76,14 +102,205 @@ struct HourPoint {
 #[tauri::command]
 pub async fn get_codex_usage() -> CodexUsage {
     let history = tauri::async_runtime::spawn_blocking(read_history);
+    let (quota, _) = futures_util::join!(
+        read_rpc(json!({"id": 2, "method": "account/rateLimits/read"})),
+        refresh_grok_limits(),
+    );
+    let quota = quota
+        .as_ref()
+        .map(quota_response)
+        .unwrap_or_else(Source::unavailable);
+    let agents = tauri::async_runtime::spawn_blocking(installed_agents)
+        .await
+        .unwrap_or_default();
+    let now = Utc::now().timestamp();
     CodexUsage {
-        quota: read_rpc(json!({"id": 2, "method": "account/rateLimits/read"}))
-            .await
-            .as_ref()
-            .map(quota_response)
-            .unwrap_or_else(Source::unavailable),
+        agents: agents
+            .into_iter()
+            .map(|id| match id {
+                "codex" => codex_limits(quota.data.as_ref(), now),
+                "claude" | "antigravity" | "grok" => file_limits(id, now),
+                // Cursor and OpenCode expose no local 5-hour/weekly source; the UI says so.
+                _ => AgentLimits { id, ..Default::default() },
+            })
+            .collect(),
+        quota,
         usage: history.await.unwrap_or_else(|_| Source::unavailable()),
     }
+}
+
+fn on_path(names: &[&str]) -> bool {
+    find_on_path(names).is_some()
+}
+
+fn find_on_path(names: &[&str]) -> Option<PathBuf> {
+    let mut dirs = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .unwrap_or_default();
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".local/bin"));
+    }
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    dirs.iter()
+        .filter(|dir| dir.is_absolute())
+        .flat_map(|dir| names.iter().map(move |name| dir.join(format!("{name}{suffix}"))))
+        .find(|path| path.is_file())
+}
+
+fn installed_agents() -> Vec<&'static str> {
+    let home = dirs::home_dir();
+    let home_has = |dir: &str| home.as_ref().is_some_and(|home| home.join(dir).is_dir());
+    [
+        ("codex", codex_executable().is_some()),
+        ("claude", on_path(&["claude"])),
+        (
+            "cursor",
+            on_path(&["cursor", "cursor-agent"])
+                || home_has(".cursor")
+                || dirs::config_dir().is_some_and(|dir| dir.join("Cursor").is_dir()),
+        ),
+        ("antigravity", on_path(&["agy"]) || home_has(".gemini/antigravity-cli")),
+        ("opencode", on_path(&["opencode"])),
+        ("grok", on_path(&["grok"]) || home_has(".grok")),
+    ]
+    .into_iter()
+    .filter_map(|(id, installed)| installed.then_some(id))
+    .collect()
+}
+
+fn limit_window(used_percent: f64, resets_at: Option<i64>, observed_at: i64, span: i64, now: i64) -> Option<LimitWindow> {
+    if !(0.0..=100.0).contains(&used_percent) {
+        return None;
+    }
+    let resets_at = resets_at.filter(|time| *time > 0 && DateTime::from_timestamp(*time, 0).is_some());
+    let stale = match resets_at {
+        Some(reset) => reset <= now,
+        None => now - observed_at >= span,
+    };
+    Some(LimitWindow { used_percent, resets_at, stale })
+}
+
+fn codex_limits(quota: Option<&Quota>, now: i64) -> AgentLimits {
+    let mut limits = AgentLimits { id: "codex", ..Default::default() };
+    let Some(quota) = quota else { return limits };
+    limits.observed_at = Some(now);
+    for (position, window) in [&quota.primary, &quota.secondary].into_iter().enumerate() {
+        let Some(window) = window else { continue };
+        // Codex reports the 5-hour window as primary and the weekly one as secondary.
+        let (slot, span) = match (window.window_duration_mins, position) {
+            (Some(300), _) | (None, 0) => (&mut limits.five_hour, 5 * HOUR),
+            (Some(10080), _) | (None, 1) => (&mut limits.weekly, 7 * 24 * HOUR),
+            _ => continue,
+        };
+        *slot = limit_window(window.used_percent, window.resets_at, now, span, now);
+    }
+    limits
+}
+
+/// Reads the `{observed_at, five_hour, seven_day}` file the status-line reporters in
+/// `integrations/` write; a missing or invalid file means "no data", never zero use.
+fn file_limits(id: &'static str, now: i64) -> AgentLimits {
+    let path = dirs::cache_dir().map(|dir| dir.join("docket").join(format!("{id}-limits.json")));
+    let data = path.and_then(|path| {
+        let mut data = Vec::new();
+        File::open(path).ok()?.take(4097).read_to_end(&mut data).ok()?;
+        (data.len() <= 4096).then_some(data)
+    });
+    parse_limits(id, data.as_deref(), now)
+}
+
+fn parse_limits(id: &'static str, data: Option<&[u8]>, now: i64) -> AgentLimits {
+    let mut limits = AgentLimits { id, ..Default::default() };
+    let Some(record) = data.and_then(|data| serde_json::from_slice::<Value>(data).ok()) else {
+        return limits;
+    };
+    let Some(observed_at) = record["observed_at"].as_i64().filter(|time| *time > 0 && *time <= now + 60) else {
+        return limits;
+    };
+    let window = |key: &str, span| {
+        let window = &record[key];
+        limit_window(window["used_percentage"].as_f64()?, window["resets_at"].as_i64(), observed_at, span, now)
+    };
+    limits.five_hour = window("five_hour", 5 * HOUR);
+    limits.weekly = window("seven_day", 7 * 24 * HOUR);
+    limits.period = window("period", 31 * 24 * HOUR);
+    limits.period_name = limits.period.as_ref().and(record["period"]["name"].as_str()).and_then(|name| {
+        let name: String = name.chars().filter(|c| !c.is_control()).take(24).collect();
+        (!name.trim().is_empty()).then_some(name)
+    });
+    limits.observed_at = Some(observed_at);
+    limits
+}
+
+static GROK_LIMITS_FETCHED_AT: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// `grok usage --json` asks Grok's background service, so it is slow (~3 s) and may fail:
+/// run it at most every 5 minutes, success or not, and keep the last good reading on disk.
+async fn refresh_grok_limits() {
+    let now = Utc::now().timestamp();
+    let last = GROK_LIMITS_FETCHED_AT.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < 300
+        || GROK_LIMITS_FETCHED_AT.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err()
+    {
+        return;
+    }
+    let Some(grok) = find_on_path(&["grok"]) else { return };
+    let mut command = Command::new(grok);
+    command
+        .args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(8), command.output()).await else {
+        return;
+    };
+    let Some(record) = output.status.success().then(|| grok_limits_record(&output.stdout, now)).flatten() else {
+        return;
+    };
+    let Some(path) = dirs::cache_dir().map(|dir| dir.join("docket/grok-limits.json")) else { return };
+    let _ = tauri::async_runtime::spawn_blocking(move || write_atomic(&path, record.to_string().as_bytes())).await;
+}
+
+/// Maps `grok usage --json` to the shared limits file; only the period window, never the plan or account.
+fn grok_limits_record(stdout: &[u8], now: i64) -> Option<Value> {
+    let usage: Value = serde_json::from_slice(stdout).ok()?;
+    let used = usage["usedPercent"].as_f64().filter(|used| (0.0..=100.0).contains(used))?;
+    if usage["status"].as_str() != Some("ok") {
+        return None;
+    }
+    let resets_at = usage["resetsAt"]
+        .as_str()
+        .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+        .map(|time| time.timestamp());
+    Some(json!({
+        "observed_at": now,
+        "five_hour": null,
+        "seven_day": null,
+        "period": {"used_percentage": used, "resets_at": resets_at, "name": usage["period"].as_str()},
+    }))
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(path.parent().expect("cache file has a parent"))?;
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&temporary, bytes).and_then(|_| restrict_to_owner(&temporary)).and_then(|_| fs::rename(&temporary, path)).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
+}
+
+// Same owner-only mode as the files integrations/limits.mjs writes.
+#[cfg(unix)]
+fn restrict_to_owner(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn restrict_to_owner(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn codex_data_dir() -> Option<PathBuf> {
@@ -895,6 +1112,65 @@ fn read_rollout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_file_marks_windows_past_their_reset_as_stale() {
+        let data = br#"{"observed_at":1000,"five_hour":{"used_percentage":23.5,"resets_at":2000},"seven_day":{"used_percentage":41.2,"resets_at":900000}}"#;
+        let current = parse_limits("claude", Some(data), 1500);
+        assert_eq!(current.observed_at, Some(1000));
+        assert_eq!(current.five_hour, Some(LimitWindow { used_percent: 23.5, resets_at: Some(2000), stale: false }));
+        assert_eq!(current.weekly.as_ref().map(|w| w.stale), Some(false));
+        let later = parse_limits("claude", Some(data), 2000);
+        assert_eq!(later.five_hour.map(|w| w.stale), Some(true));
+        assert_eq!(later.weekly.map(|w| w.stale), Some(false));
+    }
+
+    #[test]
+    fn limits_file_missing_invalid_or_partial_is_no_data_not_zero() {
+        let missing = parse_limits("claude", None, 10);
+        assert!(missing.five_hour.is_none() && missing.weekly.is_none() && missing.observed_at.is_none());
+        assert!(parse_limits("claude", Some(b"{not json"), 10).observed_at.is_none());
+        let future = parse_limits("claude", Some(br#"{"observed_at":999999,"five_hour":{"used_percentage":1}}"#), 10);
+        assert!(future.five_hour.is_none());
+        let partial = parse_limits(
+            "antigravity",
+            Some(br#"{"observed_at":10,"five_hour":null,"seven_day":{"used_percentage":101}}"#),
+            20,
+        );
+        assert_eq!(partial.observed_at, Some(10));
+        assert!(partial.five_hour.is_none() && partial.weekly.is_none());
+        // Without a reset time, a reading older than its window can no longer be current.
+        let no_reset = parse_limits("claude", Some(br#"{"observed_at":10,"five_hour":{"used_percentage":5}}"#), 10 + 5 * HOUR);
+        assert_eq!(no_reset.five_hour.map(|w| w.stale), Some(true));
+    }
+
+    #[test]
+    fn grok_usage_maps_to_one_period_window_without_inventing_values() {
+        let ok = br#"{"status":"ok","plan":"Free","period":null,"usedPercent":11.0,"resetsAt":"2026-12-19T07:20:51Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}"#;
+        let record = grok_limits_record(ok, 100).unwrap();
+        assert!(!record.to_string().contains("Free"));
+        let bytes = record.to_string();
+        let limits = parse_limits("grok", Some(bytes.as_bytes()), 100);
+        assert_eq!(limits.period, Some(LimitWindow { used_percent: 11.0, resets_at: Some(1797664851), stale: false }));
+        assert!(limits.period_name.is_none() && limits.five_hour.is_none() && limits.weekly.is_none());
+        let named = grok_limits_record(br#"{"status":"ok","period":"monthly","usedPercent":0,"resetsAt":null}"#, 100).unwrap();
+        assert_eq!(parse_limits("grok", Some(named.to_string().as_bytes()), 100).period_name.as_deref(), Some("monthly"));
+        assert!(grok_limits_record(br#"{"status":"error","usedPercent":11}"#, 100).is_none());
+        assert!(grok_limits_record(br#"{"status":"ok","usedPercent":null}"#, 100).is_none());
+        assert!(grok_limits_record(b"Usage limits are managed by your team.", 100).is_none());
+    }
+
+    #[test]
+    fn codex_quota_maps_windows_by_duration() {
+        let quota = Quota {
+            primary: Some(QuotaWindow { used_percent: 10.0, window_duration_mins: Some(10080), resets_at: Some(50) }),
+            secondary: Some(QuotaWindow { used_percent: 20.0, window_duration_mins: Some(300), resets_at: Some(200) }),
+        };
+        let limits = codex_limits(Some(&quota), 100);
+        assert_eq!(limits.five_hour, Some(LimitWindow { used_percent: 20.0, resets_at: Some(200), stale: false }));
+        assert_eq!(limits.weekly.map(|w| w.stale), Some(true));
+        assert!(codex_limits(None, 100).observed_at.is_none());
+    }
 
     #[test]
     fn quota_uses_codex_bucket_and_preserves_missing_window_fields() {

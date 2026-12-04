@@ -48,3 +48,14 @@ test("Cursor hook reporter rejects unsafe IDs before creating a report directory
   report({ hook_event_name: "sessionStart", session_id: "../escape" }, config);
   assert.equal(fs.existsSync(path.join(config, "dev.mustafarikan.docket")), false);
 });
+
+test("Cursor hook reporter ignores hooks that Grok runs from ~/.cursor/hooks.json", t => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), "docket-cursor-"));
+  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const event = { hook_event_name: "sessionStart", session_id: "grok_1" };
+  report(event, config, { GROK_SESSION_ID: "grok_1" });
+  report(event, config, { GROK_HOOK_EVENT: "session_start" });
+  assert.equal(fs.existsSync(path.join(config, "dev.mustafarikan.docket")), false);
+  report(event, config, {});
+  assert.equal(fs.existsSync(path.join(config, "dev.mustafarikan.docket", "cursor-presence", "grok_1.json")), true);
+});

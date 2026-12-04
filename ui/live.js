@@ -4,7 +4,8 @@ const providerNames = {
   claude: "Claude",
   cursor: "Cursor",
   gemini: "Gemini",
-  antigravity: "Antigravity"
+  antigravity: "Antigravity",
+  grok: "Grok"
 };
 
 function element(tag, className, value) {
@@ -111,7 +112,7 @@ export function bindLiveProviders(desktop, showToast) {
         row.append(element("p", "live-session-model", session.model));
       }
     }
-    if (session.provider === "antigravity" && Number.isFinite(session.contextPercent)
+    if ((session.provider === "antigravity" || session.provider === "grok") && Number.isFinite(session.contextPercent)
       && session.contextPercent >= 0 && session.contextPercent <= 100) {
       const context = element("p", "live-session-model live-session-context", `Bağlam %${Math.round(session.contextPercent)}`);
       context.setAttribute("aria-label", `Bağlam kullanımı yüzde ${Math.round(session.contextPercent)}`);

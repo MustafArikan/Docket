@@ -37,3 +37,20 @@ test("status reporter stores only session metadata and skips unsafe IDs", async 
     fs.rmSync(config, { recursive: true, force: true });
   }
 });
+
+test("status reporter saves the documented gemini-weekly bucket as a weekly limit", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docket-antigravity-limits-"));
+  const file = path.join(dir, "antigravity-limits.json");
+  try {
+    const { reportLimits } = await import(`${reporter.href}?limits=${Date.now()}`);
+    assert.equal(reportLimits({ quota: { "gemini-weekly": { remaining_amount: 3 } } }, file), false);
+    assert.equal(reportLimits({ quota: { "gemini-weekly": {
+      remaining_fraction: 0.75, reset_time: "2026-07-06T07:50:32Z", reset_in_seconds: 560580
+    } } }, file, 1_000_000), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+      observed_at: 1000, five_hour: null, seven_day: { used_percentage: 25, resets_at: 1783324232 }
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
