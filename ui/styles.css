@@ -803,6 +803,7 @@ body.desktop .bar.is-missing::before { background: var(--line); }
   font-size: 12px;
   line-height: 1.3;
 }
+.limit-empty.is-blocked { color: var(--warn); }
 
 /* Token chart */
 

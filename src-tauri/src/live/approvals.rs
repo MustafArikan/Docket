@@ -1,23 +1,41 @@
 //! Docket side of the hook approval bridge (integrations/approvals.mjs). A hook writes
-//! `<id>.json` and waits for `<id>.decision.json`; `docket.alive` tells hooks Docket is running.
+//! `<id>.json` and waits for `<id>.decision.json`; `docket.alive` tells hooks Docket is running
+//! and carries the "Onay kapsamı" setting: `{"at":<unix s>,"scope":"all"|"risky"}`.
 
 use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const MAX_ENTRIES: usize = 256;
 const MAX_FILE_BYTES: u64 = 8 * 1024;
 const HEARTBEAT: &str = "docket.alive";
 /// Providers whose hooks may use the bridge. Codex and OpenCode answer through their own APIs.
 const PROVIDERS: [&str; 4] = ["claude", "cursor", "antigravity", "grok"];
-/// Their hooks can only deny or defer; approving happens in the agent's own terminal prompt.
+/// Their hooks can only deny or defer: Docket's "allow" becomes "Devam" (the agent's own prompt).
 const DENY_ONLY: [&str; 1] = ["grok"];
+static RISKY_ONLY: AtomicBool = AtomicBool::new(false);
 
+/// "Onay kapsamı": every hooked tool call, or only shell, file write/edit/delete and MCP calls.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    All,
+    Risky,
+}
+
+/// Published to hooks on the next heartbeat.
+pub fn set_scope(scope: Scope) {
+    RISKY_ONLY.store(scope == Scope::Risky, Ordering::Relaxed);
+}
+
+/// false: Docket's accept only hands the call back to the agent's own prompt ("Devam").
 pub(super) fn can_accept(provider: &str) -> bool {
     !DENY_ONLY.contains(&provider)
 }
@@ -50,12 +68,13 @@ fn directory() -> Option<PathBuf> {
 pub fn start_heartbeat() {
     let Some(dir) = directory() else { return };
     std::thread::spawn(move || loop {
-        let _ = beat(&dir);
+        let scope = if RISKY_ONLY.load(Ordering::Relaxed) { "risky" } else { "all" };
+        let _ = beat(&dir, scope);
         std::thread::sleep(Duration::from_secs(3));
     });
 }
 
-fn beat(dir: &Path) -> io::Result<()> {
+fn beat(dir: &Path, scope: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -66,7 +85,10 @@ fn beat(dir: &Path) -> io::Result<()> {
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_secs();
-    write_private(&dir.join(HEARTBEAT), now.to_string().as_bytes())
+    write_private(
+        &dir.join(HEARTBEAT),
+        format!(r#"{{"at":{now},"scope":"{scope}"}}"#).as_bytes(),
+    )
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -160,9 +182,6 @@ fn answer_in(dir: &Path, provider: &str, id: &str, accept: bool) -> Result<(), S
         .is_some_and(|request| request.provider == provider);
     if !pending {
         return Err("Bu onay isteği artık beklemiyor.".into());
-    }
-    if accept && !can_accept(provider) {
-        return Err("Bu ajan için izin terminalde verilir.".into());
     }
     let behavior = if accept { "allow" } else { "deny" };
     write_private(
@@ -266,12 +285,25 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"behavior":"allow"}"#);
 
         fixture.request("grok-1", "grok", std::process::id());
-        assert!(answer_in(&fixture.0, "grok", "grok-1", true).is_err(), "deny-only provider");
-        assert!(!fixture.0.join("grok-1.decision.json").exists());
-        answer_in(&fixture.0, "grok", "grok-1", false).unwrap();
+        // Deny-only provider: "Devam" still writes allow, which its hook turns into "defer".
+        answer_in(&fixture.0, "grok", "grok-1", true).unwrap();
+        assert!(!can_accept("grok") && can_accept("cursor"));
         fs::remove_file(fixture.0.join("grok-1.json")).unwrap();
         fs::remove_file(fixture.0.join("grok-1.decision.json")).unwrap();
         let names: Vec<_> = fs::read_dir(&fixture.0).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names.len(), 2, "no temp file left: {names:?}");
+    }
+
+    #[test]
+    fn heartbeat_carries_the_scope_and_settings_default_to_all() {
+        let fixture = Fixture::new();
+        beat(&fixture.0, "risky").unwrap();
+        let alive: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.0.join(HEARTBEAT)).unwrap()).unwrap();
+        assert_eq!(alive["scope"], "risky");
+        assert!(alive["at"].as_u64().unwrap() > 0);
+        assert_eq!(serde_json::to_string(&Scope::Risky).unwrap(), r#""risky""#);
+        assert_eq!(serde_json::from_str::<Scope>(r#""all""#).unwrap(), Scope::All);
+        assert_eq!(Scope::default(), Scope::All);
     }
 }

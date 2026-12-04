@@ -1,8 +1,9 @@
 // Shared approval bridge for hook-based agents. Docket side: src-tauri/src/live/approvals.rs.
 // A hook calls requestApproval(); it returns "allow", "deny" or null. null means "no decision", and
 // each adapter prints its own tool's fallback for it (Claude: nothing; Cursor/Antigravity: "ask";
-// Grok: "defer"). Nothing here ever allows on its own. Tools that fail open on hook timeout must pass
-// waitMs well below that timeout. PreToolUse-style hooks run on every tool call, so the
+// Grok: "defer"). Nothing here ever allows on its own. A request with `risky: false` gets null at once
+// when Docket's "Onay kapsamı" is "Sadece riskli" (docket.alive: {"scope":"risky"}). Tools that
+// fail open on hook timeout must pass waitMs well below that timeout. PreToolUse-style hooks run on every tool call, so the
 // "Docket not running" path is a single lstat.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -30,6 +31,15 @@ export function docketRunning(directory, now = Date.now()) {
     return stat.isFile() && Math.abs(now - stat.mtimeMs) <= HEARTBEAT_MAX_AGE_MS;
   } catch {
     return false;
+  }
+}
+
+// Unreadable or old (plain timestamp) heartbeat = "all", the default.
+export function approvalScope(directory) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(directory, HEARTBEAT), "utf8"))?.scope === "risky" ? "risky" : "all";
+  } catch {
+    return "all";
   }
 }
 
@@ -76,6 +86,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function requestApproval(request, { root = configDir(), env = process.env, pollMs = 200, waitMs = timeoutMs(env) } = {}) {
   const directory = approvalsDir(root);
   if (!directory || !PROVIDER.test(request?.provider ?? "") || !docketRunning(directory)) return null;
+  if (request.risky === false && approvalScope(directory) === "risky") return null;
 
   const id = crypto.randomUUID();
   const requestFile = path.join(directory, `${id}.json`);

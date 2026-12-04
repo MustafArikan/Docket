@@ -1,6 +1,6 @@
 # Cursor IDE presence for Docket
 
-This optional integration reports locally open Cursor Agent conversations to Docket. It stores only the conversation ID, a short workspace folder name, selected model label, current idle/working state, and last hook time. It does not collect prompts, file contents, transcripts, credentials, token counts, or approvals. Docket exposes no Cursor controls.
+This optional integration reports locally open Cursor Agent conversations to Docket. It stores only the conversation ID, a short workspace folder name, selected model label, current idle/working state, and last hook time. It does not collect prompts, file contents, transcripts, credentials, or token counts. Approvals are a separate, optional hook (below).
 
 ## Install manually
 
@@ -28,3 +28,14 @@ On Windows, use a command such as `node C:\path\to\reporter.mjs`. Cursor reloads
 - Docket ignores reports older than 24 hours. This expiry recovers from a Cursor crash that prevents `sessionEnd`, but an open chat untouched for a day disappears until another hook fires.
 - Hooks do not enumerate chats that were already open before installation. Hook availability and event delivery depend on Cursor version and configuration. Cloud Agent activity is not reported by this local user hook.
 - The workspace path is reduced to its final folder name. Model names and folder names are treated as untrusted labels and bounded before storage/display.
+
+## Approvals in Docket (optional)
+
+`approval.mjs` sends shell commands (`beforeShellExecution`) and MCP calls (`beforeMCPExecution`) to Docket's "İzin ver / Reddet" card through `../approvals.mjs`. Add to `hooks.json`, keeping the reporter entries:
+
+```json
+"beforeShellExecution": [{ "command": "node /absolute/path/to/approval.mjs", "timeout": 60 }],
+"beforeMCPExecution": [{ "command": "node /absolute/path/to/approval.mjs", "timeout": 60 }]
+```
+
+Cursor runs the command when a hook times out or prints nothing, so the hook waits at most 45 s and otherwise prints `{"permission":"ask"}` (Cursor's own prompt): when Docket is closed, on timeout and on any error. `beforeReadFile` is not hooked because it cannot ask. Under Grok (which also reads this file) it skips Docket and prints `ask`.

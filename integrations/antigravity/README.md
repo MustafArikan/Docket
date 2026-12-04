@@ -37,6 +37,22 @@ Docket shows the pending-confirmation flag as read-only status. It cannot approv
 
 If the payload's `quota` object has the documented `gemini-weekly` bucket with `remaining_fraction`, the reporter also writes `docket/antigravity-limits.json` in the user cache directory (`~/.cache` on Linux) with `observed_at` and the weekly `used_percentage` and `resets_at` (from `reset_time`). Google's example shows `remaining_fraction` as a value between 0 and 1. Docket reads that range as documented, but Google does not state it outright. The status line documents no 5-hour window, so Docket shows the 5-hour slot as having no data.
 
+## Approvals in Docket (optional)
+
+`approval.mjs` is a `PreToolUse` hook that shows agy tool calls in Docket's "İzin ver / Reddet" card. Create or merge `~/.gemini/config/hooks.json`:
+
+```json
+{
+  "docket-approval": {
+    "PreToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "node /absolute/path/to/approval.mjs", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+It waits at most 20 s. Without a Docket answer (Docket closed, timeout, error, or a safe tool while "Onay: sadece riskli" is on) it prints `{"decision":"ask"}`, which leaves the call to agy's own approval rules. Remove the `docket-approval` key to uninstall.
+
 ## Remove
 
 Remove the `statusLine` block from `~/.gemini/antigravity-cli/settings.json` or disable it with `"enabled": false`. Delete the `antigravity-presence` directory under Docket’s app config directory to remove saved reports. No login or credential setup is part of this integration.

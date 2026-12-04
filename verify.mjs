@@ -87,7 +87,7 @@ try {
         {id:'claude', fiveHour:{usedPercent:40, resetsAt:1000, stale:true}, weekly:{usedPercent:10.4, resetsAt:1795690800, stale:false}, observedAt:900},
         {id:'cursor', fiveHour:null, weekly:null, observedAt:null},
         {id:'antigravity', fiveHour:null, weekly:{usedPercent:25, resetsAt:1795690800, stale:false}, observedAt:1795680000},
-        {id:'opencode', fiveHour:null, weekly:null, observedAt:null},
+        {id:'opencode', fiveHour:null, weekly:null, free:{blockedUntil:1795690800, lastHitAt:1795680000, todayRequests:3, todayTokens:1200}, observedAt:null},
         {id:'grok', fiveHour:null, weekly:null, period:{usedPercent:11, resetsAt:1795690800, stale:false}, observedAt:1795680000},
         {id:'gemini', fiveHour:{usedPercent:1}}
       ],
@@ -152,8 +152,8 @@ try {
   const grokRow = 'Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Grok Plan")';
   assert.equal(await evaluate(`${grokRow}.querySelector(".live-session-context").textContent`), 'Bağlam %12');
   assert.equal(await evaluate(`${grokRow}.querySelector(".session-sub").textContent`), 'Grok · home · Boşta');
-  assert.deepEqual(await evaluate(`Array.from(${grokRow}.querySelectorAll("button"), b => b.textContent)`), ['Reddet'], 'Grok yalnızca reddedebilir, compact yok');
-  assert.match(await evaluate(`${grokRow}.querySelector(".live-approval").textContent`), /Grok · run_command[\s\S]*terminalde onayla/);
+  assert.deepEqual(await evaluate(`Array.from(${grokRow}.querySelectorAll("button"), b => b.textContent)`), ['Devam', 'Reddet'], 'Grok onaylayamaz: Devam terminale bırakır, compact yok');
+  assert.match(await evaluate(`${grokRow}.querySelector(".live-approval").textContent`), /Grok · run_command[\s\S]*Devam: izin terminalde verilir/);
   await evaluate('window.liveProviders.sessions.reverse(); window.scheduled.find(t => t.interval === 5000).callback()');
   assert.equal(await text('#liveSessionList .session-title'), '<b>Proje incelemesi</b>');
   assert.equal(await text('#liveSessionCount'), '7 aktif');
@@ -197,7 +197,8 @@ try {
   assert.match(await text('#agentLimits [data-agent="cursor"] .limit-empty'), /Limit verisi yok/);
   assert.equal(await text(`${limitRow('antigravity', 1)} .limit-foot`), 'pencere yok');
   assert.equal(await text(`${limitRow('antigravity', 2)} strong`), '%75');
-  assert.match(await text('#agentLimits [data-agent="opencode"] .limit-empty'), /Kendi limiti yok/);
+  assert.match(await text('#agentLimits [data-agent="opencode"] .limit-empty'), /^Ücretsiz limit doldu · .+'(da|de|ta|te) açılır$/);
+  assert.match(await evaluate(`document.querySelector('#agentLimits [data-agent="opencode"] .limit-empty').className`), /is-blocked/);
   assert.equal(await text(`${limitRow('grok', 1)} .limit-label`), 'dönem');
   assert.equal(await text(`${limitRow('grok', 1)} strong`), '%89');
   assert.equal(await text(`${limitRow('grok', 2)} .limit-label`), '5s/hafta');
@@ -213,6 +214,13 @@ try {
   assert.equal(await text('#chartTotal'), '1.200');
   assert.equal(await evaluate('document.querySelector("#toast").hidden'), true, 'Otomatik yenileme sessiz olmalı');
   assert.equal(await evaluate('document.querySelector("#liveDecisionList")'), null);
+  await click('[data-action="settings"]');
+  assert.equal(await evaluate('document.querySelector("[data-setting=approval-scope]").getAttribute("aria-pressed")'), 'false', 'Onay kapsamı varsayılanı Tümü');
+  await click('[data-setting="approval-scope"]');
+  assert.equal(await evaluate('document.querySelector("[data-setting=approval-scope]").getAttribute("aria-pressed")'), 'true');
+  assert.deepEqual(await evaluate('window.nativeCalls.find(c => c.command === "set_live_provider_settings").args'),
+    {settings:{codexSocket:'', openCodeUrl:'', approvalScope:'risky'}});
+  await click('[data-action="settings"]');
   const pending = '#liveSessionList > li:first-child';
   assert.equal(await text(`${pending} .live-approval-question`), '<b>Testleri çalıştırayım mı?</b>');
   assert.equal(await evaluate(`document.querySelector('${pending} .live-approval-target').open`), false);

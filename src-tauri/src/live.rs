@@ -25,6 +25,7 @@ const SETTINGS_FILE: &str = "live-providers.json";
 pub struct Settings {
     codex_socket: String,
     open_code_url: String,
+    approval_scope: approvals::Scope,
 }
 
 #[derive(Default)]
@@ -108,11 +109,12 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 impl LiveProviders {
     pub fn load(app: &AppHandle) -> Self {
-        let settings = settings_path(app)
+        let settings: Settings = settings_path(app)
             .ok()
             .and_then(|path| fs::read(path).ok())
             .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default();
+        approvals::set_scope(settings.approval_scope);
         Self {
             connection: Mutex::new(Connection {
                 settings,
@@ -186,6 +188,7 @@ pub async fn set_live_provider_settings(
         .and_then(|_| fs::write(&temporary, data))
         .and_then(|_| fs::rename(&temporary, &path))
         .map_err(|_| "Sağlayıcı ayarları kaydedilemedi.".to_owned())?;
+    approvals::set_scope(next.settings.approval_scope);
     if next.settings.codex_socket != connection.settings.codex_socket {
         state.codex.disconnect().await;
     }
@@ -253,7 +256,8 @@ fn add_hook_approvals(snapshot: &mut LiveSnapshot) {
             }
             None => request.session_id,
         };
-        let (command, resource) = if request.tool_name == "Bash" {
+        let shell = ["Bash", "Shell", "run_command", "run_terminal_command"];
+        let (command, resource) = if shell.contains(&request.tool_name.as_str()) {
             (request.summary, None)
         } else {
             (None, request.summary)
@@ -488,6 +492,16 @@ async fn read_open_code(connection: &Connection) -> Result<ProviderRows, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_scope_persists_and_old_settings_default_to_all() {
+        let old: Settings = serde_json::from_str(r#"{"codexSocket":"/s"}"#).unwrap();
+        assert_eq!(old.approval_scope, approvals::Scope::All);
+        let risky: Settings = serde_json::from_str(r#"{"approvalScope":"risky"}"#).unwrap();
+        assert_eq!(risky.approval_scope, approvals::Scope::Risky);
+        let saved = serde_json::to_string(&risky).unwrap();
+        assert!(saved.contains(r#""approvalScope":"risky""#), "{saved}");
+    }
 
     #[test]
     fn old_open_code_ids_cannot_target_a_new_connection() {

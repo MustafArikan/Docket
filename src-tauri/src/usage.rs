@@ -66,7 +66,20 @@ struct AgentLimits {
     period: Option<LimitWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     period_name: Option<String>,
+    /// OpenCode Zen free tier: no published size or window, so only local facts, never a percentage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    free: Option<OpenCodeFree>,
     observed_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenCodeFree {
+    /// Set only while the latest free-limit error's retry time is still ahead (unix seconds).
+    blocked_until: Option<i64>,
+    last_hit_at: Option<i64>,
+    today_requests: u64,
+    today_tokens: u64,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -102,17 +115,22 @@ struct HourPoint {
 #[tauri::command]
 pub async fn get_codex_usage() -> CodexUsage {
     let history = tauri::async_runtime::spawn_blocking(read_history);
-    let (quota, _) = futures_util::join!(
+    let (quota, _, _) = futures_util::join!(
         read_rpc(json!({"id": 2, "method": "account/rateLimits/read"})),
         refresh_grok_limits(),
+        refresh_antigravity_limits(),
     );
     let quota = quota
         .as_ref()
         .map(quota_response)
         .unwrap_or_else(Source::unavailable);
-    let agents = tauri::async_runtime::spawn_blocking(installed_agents)
-        .await
-        .unwrap_or_default();
+    let (agents, opencode_free) = tauri::async_runtime::spawn_blocking(|| {
+        let agents = installed_agents();
+        let free = agents.contains(&"opencode").then(cached_opencode_free).flatten();
+        (agents, free)
+    })
+    .await
+    .unwrap_or_default();
     let now = Utc::now().timestamp();
     CodexUsage {
         agents: agents
@@ -120,7 +138,8 @@ pub async fn get_codex_usage() -> CodexUsage {
             .map(|id| match id {
                 "codex" => codex_limits(quota.data.as_ref(), now),
                 "claude" | "antigravity" | "grok" => file_limits(id, now),
-                // Cursor and OpenCode expose no local 5-hour/weekly source; the UI says so.
+                "opencode" => AgentLimits { id, free: opencode_free.clone(), ..Default::default() },
+                // Cursor exposes no local 5-hour/weekly source; the UI says so.
                 _ => AgentLimits { id, ..Default::default() },
             })
             .collect(),
@@ -281,6 +300,119 @@ fn grok_limits_record(stdout: &[u8], now: i64) -> Option<Value> {
         "seven_day": null,
         "period": {"used_percentage": used, "resets_at": resets_at, "name": usage["period"].as_str()},
     }))
+}
+
+static ANTIGRAVITY_LIMITS_FETCHED_AT: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// `agy usage --json` answers without a running agy (~3 s), so Docket refreshes the same file the
+/// Antigravity status line writes, at most every 5 minutes, and keeps the last good reading.
+async fn refresh_antigravity_limits() {
+    let now = Utc::now().timestamp();
+    let last = ANTIGRAVITY_LIMITS_FETCHED_AT.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < 300
+        || ANTIGRAVITY_LIMITS_FETCHED_AT.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err()
+    {
+        return;
+    }
+    let Some(agy) = find_on_path(&["agy"]) else { return };
+    let mut command = Command::new(agy);
+    command
+        .args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(10), command.output()).await else {
+        return;
+    };
+    let Some(record) = output.status.success().then(|| antigravity_limits_record(&output.stdout, now)).flatten() else {
+        return;
+    };
+    let Some(path) = dirs::cache_dir().map(|dir| dir.join("docket/antigravity-limits.json")) else { return };
+    let _ = tauri::async_runtime::spawn_blocking(move || write_atomic(&path, record.to_string().as_bytes())).await;
+}
+
+/// Maps `agy usage --json` weekly buckets to the shared limits file. Groups have separate
+/// allowances; the one with the least left is the one that stops work, so it is shown.
+fn antigravity_limits_record(stdout: &[u8], now: i64) -> Option<Value> {
+    let usage: Value = serde_json::from_slice(stdout).ok()?;
+    let (remaining, reset) = usage["command"]["data"]["groups"]
+        .as_array()?
+        .iter()
+        .filter_map(|group| group["buckets"].as_array())
+        .flatten()
+        .filter(|bucket| bucket["window"].as_str() == Some("weekly"))
+        .filter_map(|bucket| {
+            let remaining = bucket["remaining_fraction"].as_f64().filter(|value| (0.0..=1.0).contains(value))?;
+            let reset = bucket["reset_time"].as_str().and_then(|time| DateTime::parse_from_rfc3339(time).ok());
+            Some((remaining, reset.map(|time| time.timestamp())))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    Some(json!({
+        "observed_at": now,
+        "five_hour": null,
+        "seven_day": {"used_percentage": (1.0 - remaining) * 100.0, "resets_at": reset},
+    }))
+}
+
+static OPENCODE_FREE_CACHE: std::sync::Mutex<Option<(i64, Option<OpenCodeFree>)>> = std::sync::Mutex::new(None);
+
+/// Reads the OpenCode database at most once a minute; blocking, so call it off the async runtime.
+fn cached_opencode_free() -> Option<OpenCodeFree> {
+    let now = Utc::now().timestamp();
+    let mut cache = OPENCODE_FREE_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, free)) = cache.as_ref().filter(|(at, _)| now - at < 60) {
+        return free.clone();
+    }
+    let day_start = chrono::Local::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|midnight| midnight.and_local_timezone(chrono::Local).earliest())
+        .map_or(now - 24 * HOUR, |midnight| midnight.timestamp());
+    let free = dirs::data_dir().and_then(|dir| opencode_free(&dir.join("opencode/opencode.db"), day_start * 1000, now * 1000));
+    *cache = Some((now, free.clone()));
+    free
+}
+
+/// Free-tier facts from OpenCode's own message log. Read-only and only `session_message`;
+/// a missing, locked or unreadable database is "no data", never zero use.
+fn opencode_free(path: &Path, day_start_ms: i64, now_ms: i64) -> Option<OpenCodeFree> {
+    let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    db.busy_timeout(Duration::from_millis(250)).ok()?;
+    let (hit_at, reset_at) = db
+        .query_row(
+            "SELECT time_created, time_created + json_extract(data, '$.error.retryAfterMs')
+             FROM session_message
+             WHERE type = 'assistant' AND json_extract(data, '$.error.type') = 'provider.free-limit'
+             ORDER BY time_created DESC LIMIT 1",
+            [],
+            |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, Option<i64>>(1)?)),
+        )
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok((None, None)),
+            error => Err(error),
+        })
+        .ok()?;
+    let (today_requests, today_tokens) = db
+        .query_row(
+            "SELECT count(*), coalesce(sum(
+                    coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0)
+                  + coalesce(json_extract(data, '$.tokens.reasoning'), 0) + coalesce(json_extract(data, '$.tokens.cache.read'), 0)
+                  + coalesce(json_extract(data, '$.tokens.cache.write'), 0)), 0)
+             FROM session_message
+             WHERE type = 'assistant' AND time_created >= ?1 AND json_extract(data, '$.model.providerID') = 'opencode'",
+            [day_start_ms],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .ok()?;
+    Some(OpenCodeFree {
+        blocked_until: reset_at.filter(|reset| *reset > now_ms).map(|reset| reset / 1000),
+        last_hit_at: hit_at.map(|time| time / 1000),
+        today_requests: today_requests.max(0) as u64,
+        today_tokens: today_tokens.max(0) as u64,
+    })
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -1158,6 +1290,79 @@ mod tests {
         assert!(grok_limits_record(br#"{"status":"error","usedPercent":11}"#, 100).is_none());
         assert!(grok_limits_record(br#"{"status":"ok","usedPercent":null}"#, 100).is_none());
         assert!(grok_limits_record(b"Usage limits are managed by your team.", 100).is_none());
+    }
+
+    #[test]
+    fn antigravity_usage_maps_tightest_weekly_bucket_to_the_shared_file() {
+        let stdout = br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"1970-01-01T00:16:40Z"}]},
+            {"name":"Other","buckets":[{"id":"x","window":"weekly","remaining_fraction":0.4,"reset_time":null},
+                                       {"id":"d","window":"daily","remaining_fraction":0.1}]}]}}}"#;
+        let record = antigravity_limits_record(stdout, 100).unwrap();
+        let limits = parse_limits("antigravity", Some(record.to_string().as_bytes()), 100);
+        let weekly = limits.weekly.unwrap();
+        assert!((weekly.used_percent - 60.0).abs() < 1e-9);
+        assert_eq!(weekly.resets_at, None);
+        assert!(limits.five_hour.is_none());
+
+        let one = br#"{"command":{"data":{"groups":[{"buckets":[{"window":"weekly","remaining_fraction":0.5573,"reset_time":"1970-01-01T00:16:40Z"}]}]}}}"#;
+        let record = antigravity_limits_record(one, 100).unwrap();
+        assert_eq!(parse_limits("antigravity", Some(record.to_string().as_bytes()), 100).weekly.unwrap().resets_at, Some(1000));
+        assert!(antigravity_limits_record(br#"{"command":{"data":{"groups":[]}}}"#, 100).is_none());
+        assert!(antigravity_limits_record(br#"{"command":{"data":{"groups":[{"buckets":[{"window":"weekly","remaining_fraction":1.5}]}]}}}"#, 100).is_none());
+        assert!(antigravity_limits_record(b"not json", 100).is_none());
+    }
+
+    fn opencode_db(dir: &Path, rows: &[(&str, i64, Value)]) -> PathBuf {
+        let path = dir.join("opencode.db");
+        let _ = fs::remove_file(&path);
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);").unwrap();
+        for (kind, created, data) in rows {
+            db.execute(
+                "INSERT INTO session_message VALUES ('m', 's', ?1, 0, ?2, ?2, ?3)",
+                rusqlite::params![kind, created, data.to_string()],
+            )
+            .unwrap();
+        }
+        path
+    }
+
+    #[test]
+    fn opencode_free_limit_reads_reset_and_todays_use_without_inventing_values() {
+        let dir = std::env::temp_dir().join(format!("docket-opencode-free-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let free = |model: &str| json!({"model": {"id": model, "providerID": "opencode"},
+            "tokens": {"input": 10, "output": 4, "reasoning": 3, "cache": {"read": 20, "write": 2}}});
+        let hit = |retry: i64| json!({"model": {"id": "a-free", "providerID": "opencode"},
+            "error": {"type": "provider.free-limit", "status": 429, "retryAfterMs": retry}});
+        let day = 1_000_000;
+
+        // Future reset: still blocked; old usage and other providers are not today's free use.
+        let path = opencode_db(&dir, &[
+            ("assistant", day - 1, free("old")),
+            ("assistant", day + 10, free("a-free")),
+            ("assistant", day + 20, json!({"model": {"providerID": "anthropic"}, "tokens": {"input": 99}})),
+            ("user", day + 30, free("a-free")),
+            ("assistant", day + 40_000, hit(60_000)),
+        ]);
+        let result = opencode_free(&path, day, day + 50_000).unwrap();
+        assert_eq!(result, OpenCodeFree { blocked_until: Some((day + 100_000) / 1000), last_hit_at: Some((day + 40_000) / 1000), today_requests: 2, today_tokens: 39 });
+
+        // Past reset: not blocked, but the last hit is kept.
+        let result = opencode_free(&path, day, day + 200_000).unwrap();
+        assert_eq!(result.blocked_until, None);
+        assert_eq!(result.last_hit_at, Some((day + 40_000) / 1000));
+
+        // No errors at all.
+        let path = opencode_db(&dir, &[("assistant", day + 10, free("a-free"))]);
+        assert_eq!(opencode_free(&path, day, day + 50_000), Some(OpenCodeFree { today_requests: 1, today_tokens: 39, ..Default::default() }));
+
+        // Missing database is no data, and opening read-only must not create it.
+        let missing = dir.join("missing.db");
+        assert_eq!(opencode_free(&missing, day, day + 50_000), None);
+        assert!(!missing.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -147,18 +147,15 @@ export function bindLiveProviders(desktop, showToast) {
     const reply = decision => send("answer_live_approval", {
       provider: approval.provider, id: approval.id, decision
     }, key, "Karar gönderildi.");
-    const accept = action("Bir kez izin ver", "btn-primary", () => reply("accept"));
+    // Deny-only hooks (Grok): "Devam" hands the call back to the agent's own terminal prompt.
+    const denyOnly = approval.canAccept === false;
+    const accept = action(denyOnly ? "Devam" : "Bir kez izin ver", "btn-primary", () => reply("accept"));
     const reject = action("Reddet", "btn-danger", () => reply("decline"));
     accept.disabled = busy.has(key);
     reject.disabled = busy.has(key);
-    // Deny-only hooks (Grok): approving stays in the agent's own terminal prompt.
-    if (approval.canAccept === false) {
-      controls.append(reject);
-      card.append(controls, element("p", "live-approval-question", "İzin vermek için terminalde onayla."));
-    } else {
-      controls.append(accept, reject);
-      card.append(controls);
-    }
+    controls.append(accept, reject);
+    card.append(controls);
+    if (denyOnly) card.append(element("p", "live-approval-question", "Devam: izin terminalde verilir."));
     return card;
   }
 
@@ -227,6 +224,38 @@ export function bindLiveProviders(desktop, showToast) {
     return loading;
   }
 
+  bindApprovalScope();
   window.setInterval(refresh, 5000);
   return refresh;
+
+  // "Onay kapsamı" lives in Docket's native settings so hook scripts read it from docket.alive.
+  async function bindApprovalScope() {
+    const toggle = document.querySelector('[data-setting="approval-scope"]');
+    if (!toggle) return;
+    toggle.disabled = true;
+    let settings;
+    try {
+      settings = await desktop.invoke("get_live_provider_settings");
+    } catch {
+      return;
+    }
+    const apply = () => toggle.setAttribute("aria-pressed", String(settings.approvalScope === "risky"));
+    apply();
+    toggle.disabled = false;
+    toggle.addEventListener("click", async () => {
+      if (toggle.disabled) return;
+      toggle.disabled = true;
+      const next = {...settings, approvalScope: settings.approvalScope === "risky" ? "all" : "risky"};
+      try {
+        await desktop.invoke("set_live_provider_settings", {settings: next});
+        settings = next;
+        apply();
+        showToast(next.approvalScope === "risky" ? "Yalnızca riskli araç çağrıları sorulacak" : "Tüm araç çağrıları sorulacak");
+      } catch (error) {
+        showToast(typeof error === "string" && error.length < 180 ? error : "Onay kapsamı kaydedilemedi.");
+      } finally {
+        toggle.disabled = false;
+      }
+    });
+  }
 }

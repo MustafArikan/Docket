@@ -284,7 +284,7 @@ import { bindLiveProviders } from './live.js';
     codex: "Limit verisi yok · Codex kotası okunamadı",
     claude: "Limit verisi yok · statusLine bekleniyor",
     cursor: "Limit verisi yok · Cursor sunmuyor",
-    antigravity: "Limit verisi yok · statusLine bekleniyor",
+    antigravity: "Limit verisi yok · agy usage okunamadı",
     opencode: "Kendi limiti yok · sağlayıcınınkini kullanır",
     grok: "Limit verisi yok · grok usage okunamadı"
   };
@@ -335,6 +335,20 @@ import { bindLiveProviders } from './live.js';
     return cell;
   }
 
+  // Turkish locative suffix for a clock time, as read aloud ("14:30'da", "09:05'te", "14:00'te").
+  function atSuffix(seconds) {
+    const date = new Date(seconds * 1000);
+    const n = date.getMinutes() || date.getHours() % 12 || 12;
+    return n % 10 ? ["", "de", "de", "te", "te", "te", "da", "de", "de", "da"][n % 10] : { 10: "da", 20: "de", 30: "da", 40: "ta", 50: "de" }[n];
+  }
+
+  // OpenCode Zen free tier publishes no size or window, so only local facts and never a percentage.
+  function freeLimitText(free) {
+    if (free.blockedUntil) return `Ücretsiz limit doldu · ${formatReset(free.blockedUntil)}'${atSuffix(free.blockedUntil)} açılır`;
+    const hit = free.lastHitAt ? ` · son takılma ${dayFormat.format(free.lastHitAt * 1000)}` : "";
+    return `Zen free · limit yayınlanmamış · bugün ${countFormat.format(free.todayRequests)} istek, ${countFormat.format(free.todayTokens)} token${hit}`;
+  }
+
   function renderAgentLimits(agents) {
     const list = $("#agentLimits");
     list.replaceChildren(...agents.filter(agent => agentNames[agent.id]).map(agent => {
@@ -351,7 +365,8 @@ import { bindLiveProviders } from './live.js';
       } else {
         const empty = document.createElement("p");
         empty.className = "limit-empty";
-        empty.textContent = agentEmpty[agent.id];
+        empty.textContent = agent.free ? freeLimitText(agent.free) : agentEmpty[agent.id];
+        empty.classList.toggle("is-blocked", Boolean(agent.free?.blockedUntil));
         row.append(empty);
       }
       return row;
