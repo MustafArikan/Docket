@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod antigravity;
+pub mod approvals;
 mod cursor;
 mod grok;
 
@@ -63,6 +64,7 @@ struct Approval {
     reason: Option<String>,
     cwd: Option<String>,
     resource: Option<String>,
+    can_accept: bool,
 }
 
 #[derive(Serialize)]
@@ -222,6 +224,7 @@ pub async fn get_live_provider_state(
             Err(error) => snapshot.providers.push(Provider::status(id, Some(error))),
         }
     }
+    add_hook_approvals(&mut snapshot);
     snapshot.status = if snapshot.providers.iter().any(|p| p.status == "available") {
         "available"
     } else {
@@ -231,6 +234,42 @@ pub async fn get_live_provider_state(
         .sessions
         .sort_by_key(|session| std::cmp::Reverse(session.updated_at));
     Ok(snapshot)
+}
+
+/// Requests from hook-based agents (integrations/approvals.mjs), attached to their session row.
+fn add_hook_approvals(snapshot: &mut LiveSnapshot) {
+    for request in approvals::read_requests() {
+        // Claude rows are "<pid>:<session_id>"; other hook providers use the raw session id.
+        let session = snapshot.sessions.iter_mut().find(|session| {
+            session.provider == request.provider
+                && !request.session_id.is_empty()
+                && (session.id == request.session_id
+                    || session.id.split_once(':').is_some_and(|(_, raw)| raw == request.session_id))
+        });
+        let session_id = match session {
+            Some(session) => {
+                session.message = Some("Onay bekliyor");
+                session.id.clone()
+            }
+            None => request.session_id,
+        };
+        let (command, resource) = if request.tool_name == "Bash" {
+            (request.summary, None)
+        } else {
+            (None, request.summary)
+        };
+        snapshot.approvals.push(Approval {
+            id: request.id,
+            session_id,
+            provider: request.provider,
+            title: request.tool_name,
+            command,
+            reason: None,
+            cwd: request.cwd,
+            resource,
+            can_accept: approvals::can_accept(request.provider),
+        });
+    }
 }
 
 fn codex_session_id(connection: &str, thread: &str) -> String {
@@ -273,7 +312,7 @@ pub async fn answer_live_approval(
             };
             client.reply(&approval.session_id, request, response).await
         }
-        _ => Err("Bu sağlayıcı onay yanıtı desteklemiyor.".into()),
+        _ => approvals::answer(&provider, &id, accept),
     }
 }
 
@@ -354,6 +393,7 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
             reason: approval.reason,
             cwd: approval.cwd,
             resource: None,
+            can_accept: true,
         })
         .collect();
     Ok((sessions, approvals))
@@ -439,6 +479,7 @@ async fn read_open_code(connection: &Connection) -> Result<ProviderRows, String>
             reason: None,
             cwd: None,
             resource: (!approval.patterns.is_empty()).then(|| approval.patterns.join(", ")),
+            can_accept: true,
         })
         .collect();
     Ok((sessions, approvals))

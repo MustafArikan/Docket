@@ -112,7 +112,9 @@ try {
       ],
       approvals:[
         {id:'approval-1',provider:'codex',sessionId:'codex-123',title:'Komut onayı',reason:'<b>Testleri çalıştırayım mı?</b>',command:'<code>cargo test</code>'},
-        {id:'approval-2',provider:'antigravity',sessionId:'unlisted',title:'Kaynak onayı',resource:'/tmp/target'}
+        {id:'approval-2',provider:'antigravity',sessionId:'unlisted',title:'Kaynak onayı',resource:'/tmp/target'},
+        {id:'approval-3',provider:'claude',sessionId:'claude-1',title:'Bash',command:'npm test',cwd:'/work/docket'},
+        {id:'approval-4',provider:'grok',sessionId:'grok-1',title:'run_command',command:'rm -rf build',canAccept:false}
       ]
     };
     window.__TAURI__ = { core: { invoke: async (command, args) => {
@@ -150,7 +152,8 @@ try {
   const grokRow = 'Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Grok Plan")';
   assert.equal(await evaluate(`${grokRow}.querySelector(".live-session-context").textContent`), 'Bağlam %12');
   assert.equal(await evaluate(`${grokRow}.querySelector(".session-sub").textContent`), 'Grok · home · Boşta');
-  assert.equal(await evaluate(`${grokRow}.querySelectorAll("button").length`), 0, 'Grok için onay/compact düğmesi yok');
+  assert.deepEqual(await evaluate(`Array.from(${grokRow}.querySelectorAll("button"), b => b.textContent)`), ['Reddet'], 'Grok yalnızca reddedebilir, compact yok');
+  assert.match(await evaluate(`${grokRow}.querySelector(".live-approval").textContent`), /Grok · run_command[\s\S]*terminalde onayla/);
   await evaluate('window.liveProviders.sessions.reverse(); window.scheduled.find(t => t.interval === 5000).callback()');
   assert.equal(await text('#liveSessionList .session-title'), '<b>Proje incelemesi</b>');
   assert.equal(await text('#liveSessionCount'), '7 aktif');
@@ -220,6 +223,15 @@ try {
   await click(`${pending} .btn-primary`);
   assert.equal(await evaluate(`window.nativeCalls.some(c => c.command === 'answer_live_approval' &&
     c.args.provider === 'codex' && c.args.id === 'approval-1' && c.args.decision === 'accept')`), true);
+  const claudeRow = 'Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Claude")';
+  assert.equal(await evaluate(`${claudeRow}.querySelector(".live-approval-tool").textContent`), 'Claude · Bash', 'Hook onayı sağlayıcı ve aracı göstermeli');
+  assert.equal(await evaluate(`${claudeRow}.querySelector(".live-approval-question").textContent`), 'npm test');
+  assert.deepEqual(await evaluate(`Array.from(${claudeRow}.querySelectorAll(".decision-actions button"), b => b.textContent)`), ['Bir kez izin ver', 'Reddet']);
+  await evaluate(`${claudeRow}.querySelector(".btn-danger").click()`);
+  await sleep(100);
+  assert.equal(await evaluate(`window.nativeCalls.some(c => c.command === 'answer_live_approval' &&
+    c.args.provider === 'claude' && c.args.id === 'approval-3' && c.args.decision === 'decline')`), true);
+  assert.equal(await evaluate(`${claudeRow}.querySelector(".live-approval")`), null, 'Yanıtlanan onay kartı kalkmalı');
   const menu = `${pending} .live-session-menu`;
   assert.equal(await evaluate(`document.querySelector('${menu}').open`), false);
   await evaluate(`document.querySelector('${menu} summary').focus()`);

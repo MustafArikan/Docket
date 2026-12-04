@@ -34,3 +34,39 @@ The command replaces Claude Code's custom status line, so it also prints a short
 Delete the `statusLine` block from `~/.claude/settings.json` and remove `claude-limits.json`.
 
 Reference: [Claude Code status line documentation](https://code.claude.com/docs/en/statusline).
+
+# Approvals in Docket ("İzin ver" / "Reddet")
+
+`permission.mjs` is a `PermissionRequest` hook. When Claude Code is about to ask for permission, it writes a request (tool name, a short redacted summary such as the command or file path, cwd, session id) to `~/.config/dev.mustafarikan.docket/approvals/<id>.json` (mode 0600) and waits for Docket's answer. The card shows up under the Claude session, which reads "Onay bekliyor".
+
+It never allows on its own. It prints nothing, so Claude Code shows its own prompt, when:
+
+- Docket is not running (its `docket.alive` heartbeat is older than 10 seconds): the hook exits at once;
+- no answer arrives within `DOCKET_APPROVAL_TIMEOUT` seconds (default 120);
+- the answer is malformed, or anything fails.
+
+`AskUserQuestion` and `ExitPlanMode` always use Claude Code's own prompt. Request and answer files are removed when the hook exits.
+
+Merge into the `hooks` block of `~/.claude/settings.json`, replacing the path. The hook `timeout` (seconds) must stay above the script's wait:
+
+```json
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"/absolute/path/to/docket/integrations/claude/permission.mjs\"",
+            "timeout": 150
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Other hook-based agents can reuse `integrations/approvals.mjs` (`requestApproval({provider, session_id, cwd, tool_name, summary})`); Docket accepts `claude`, `cursor`, `antigravity` and `grok`. Remove: delete the `PermissionRequest` entry.
+
+Reference: [Claude Code hooks, PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest).

@@ -33,6 +33,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             app.manage(live::LiveProviders::load(app.handle()));
+            live::approvals::start_heartbeat();
             if widget::create_tray(app.handle()).is_err() {
                 // A missing tray must not strand the window on GNOME/Wayland.
                 eprintln!(

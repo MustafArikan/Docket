@@ -126,7 +126,8 @@ export function bindLiveProviders(desktop, showToast) {
     const key = approvalKey(approval);
     const card = element("div", "live-approval", "");
     const question = approval.reason || approval.command || approval.resource || approval.title;
-    card.append(element("p", "live-approval-question", question));
+    const tool = [providerNames[approval.provider] ?? approval.provider, approval.title].join(" · ");
+    card.append(element("p", "live-approval-tool", tool), element("p", "live-approval-question", question));
 
     const targets = [
       ["Çalışma dizini", approval.cwd],
@@ -148,10 +149,16 @@ export function bindLiveProviders(desktop, showToast) {
     }, key, "Karar gönderildi.");
     const accept = action("Bir kez izin ver", "btn-primary", () => reply("accept"));
     const reject = action("Reddet", "btn-danger", () => reply("decline"));
-    accept.disabled = busy.has(key) || approval.canAccept === false;
+    accept.disabled = busy.has(key);
     reject.disabled = busy.has(key);
-    controls.append(accept, reject);
-    card.append(controls);
+    // Deny-only hooks (Grok): approving stays in the agent's own terminal prompt.
+    if (approval.canAccept === false) {
+      controls.append(reject);
+      card.append(controls, element("p", "live-approval-question", "İzin vermek için terminalde onayla."));
+    } else {
+      controls.append(accept, reject);
+      card.append(controls);
+    }
     return card;
   }
 
