@@ -1,6 +1,6 @@
 # Cursor IDE presence for Docket
 
-This optional integration reports locally open Cursor Agent conversations to Docket. It stores only the conversation ID, a short workspace folder name, selected model label, current idle/working state, and last hook time. It does not collect prompts, file contents, transcripts, credentials, or token counts. Approvals are a separate, optional hook (below).
+This optional integration reports locally open Cursor Agent conversations to Docket. It stores only the conversation ID, a short workspace folder name, selected model label, current idle/working state, and last hook time. At each `stop` hook it also appends the generation ID, time, model label and token counts (input, output, cache read/write) to `dev.mustafarikan.docket/cursor-usage.jsonl` (owner-only, deduplicated by generation, oldest lines dropped past ~2 MB) for Docket's token chart. It does not collect prompts, file contents, transcripts, credentials, or email. Approvals are a separate, optional hook (below).
 
 ## Install manually
 

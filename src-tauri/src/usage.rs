@@ -805,7 +805,207 @@ fn read_history() -> Source<Vec<HourPoint>> {
             Err(_) => history.incomplete = true,
         }
     }
+    let grok_home = std::env::var_os("GROK_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| dirs::home_dir().map(|home| home.join(".grok")));
+    if let Some(home) = grok_home {
+        let sessions = home.join("agent-host/sessions");
+        for (dir, data) in recent_session_files(&sessions, "usage.json", &mut history) {
+            let fallback = fs::read_to_string(dir.join("grok-session-model")).ok();
+            add_grok_usage(&data, fallback.as_deref().map(str::trim), &mut history);
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        let brain = home.join(".gemini/antigravity-cli/brain");
+        let transcript = ".system_generated/logs/transcript.jsonl";
+        for (_, data) in recent_session_files(&brain, transcript, &mut history) {
+            add_antigravity_usage(&data, &mut history);
+        }
+    }
+    // Written by integrations/cursor/reporter.mjs at each Cursor `stop` hook.
+    if let Some(path) = dirs::config_dir().map(|dir| dir.join("dev.mustafarikan.docket/cursor-usage.jsonl")) {
+        let mut data = Vec::new();
+        match File::open(path) {
+            Ok(file) => match file.take(MAX_FILE_BYTES).read_to_end(&mut data) {
+                Ok(_) => add_cursor_usage(&data, &mut history),
+                Err(_) => history.incomplete = true,
+            },
+            Err(error) => history.incomplete |= error.kind() != std::io::ErrorKind::NotFound,
+        }
+    }
     history.source()
+}
+
+/// `<root>/<session>/<relative>` files touched since the chart window opened, with their session directory.
+fn recent_session_files(root: &Path, relative: &str, history: &mut History) -> Vec<(PathBuf, Vec<u8>)> {
+    let start = history.points[0].timestamp;
+    let entries = match root.read_dir() {
+        Ok(entries) => entries,
+        Err(error) => {
+            history.incomplete |= error.kind() != std::io::ErrorKind::NotFound;
+            return Vec::new();
+        }
+    };
+    let mut files = Vec::new();
+    let mut remaining = MAX_SCAN_BYTES;
+    for (index, entry) in entries.enumerate() {
+        let Ok(entry) = entry.map(|entry| entry.path()) else {
+            history.incomplete = true;
+            continue;
+        };
+        if index >= MAX_ENTRIES {
+            history.incomplete = true;
+            break;
+        }
+        // A session without a usage file has used no tokens yet.
+        let Ok(metadata) = fs::metadata(entry.join(relative)) else {
+            continue;
+        };
+        let modified = metadata.modified().map(|time| DateTime::<Utc>::from(time).timestamp());
+        if !metadata.is_file() || modified.is_ok_and(|time| time < start) {
+            continue;
+        }
+        if metadata.len() > remaining.min(MAX_FILE_BYTES) {
+            history.incomplete = true;
+            continue;
+        }
+        let mut data = Vec::new();
+        match File::open(entry.join(relative)).and_then(|file| file.take(MAX_FILE_BYTES).read_to_end(&mut data)) {
+            Ok(read) => {
+                remaining = remaining.saturating_sub(read as u64);
+                files.push((entry, data));
+            }
+            Err(_) => history.incomplete = true,
+        }
+    }
+    files
+}
+
+/// One JSON value per line; an unfinished last line is still being written and is skipped.
+fn json_lines<T: serde::de::DeserializeOwned>(data: &[u8], history: &mut History) -> Vec<T> {
+    let mut rows = Vec::new();
+    let mut lines = data.split(|byte| *byte == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        match serde_json::from_slice(line) {
+            Ok(row) => rows.push(row),
+            Err(_) => history.incomplete |= lines.peek().is_some(),
+        }
+    }
+    rows
+}
+
+fn usage_label(model: &str) -> Option<&str> {
+    let model = model.trim();
+    (!model.is_empty() && model.chars().count() <= 128 && !model.chars().any(char::is_control)).then_some(model)
+}
+
+/// Sum of the reported counters; `None` when none was reported or the sum overflows.
+fn sum_counts(counts: &[Option<u64>]) -> Option<u64> {
+    if counts.iter().all(Option::is_none) {
+        return None;
+    }
+    counts.iter().flatten().try_fold(0u64, |total, count| total.checked_add(*count))
+}
+
+/// Grok `usage.json`: per-turn totals split by model; `totalTokens` is input (cache included) plus output.
+fn add_grok_usage(data: &[u8], fallback_model: Option<&str>, history: &mut History) {
+    let Ok(usage) = serde_json::from_slice::<Value>(data) else {
+        history.incomplete = true;
+        return;
+    };
+    for turn in usage["turns"].as_array().into_iter().flatten() {
+        let Some(time) = turn["endedAt"]
+            .as_str()
+            .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+            .map(|time| time.timestamp())
+        else {
+            history.incomplete = true;
+            continue;
+        };
+        match turn["modelUsage"].as_object().filter(|models| !models.is_empty()) {
+            Some(models) => {
+                for (model, counts) in models {
+                    match (usage_label(model), counts["totalTokens"].as_u64()) {
+                        (Some(model), Some(tokens)) => history.add_tokens(time, tokens, &format!("Grok · {model}")),
+                        _ => history.incomplete = true,
+                    }
+                }
+            }
+            None => {
+                let tokens = turn["totalTokens"].as_u64().unwrap_or(0);
+                let model = turn["primaryModelId"].as_str().and_then(usage_label).or(fallback_model.and_then(usage_label));
+                match model {
+                    Some(model) => history.add_tokens(time, tokens, &format!("Grok · {model}")),
+                    None => history.incomplete |= tokens > 0,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct AntigravityStep {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    step_index: Option<u64>,
+    created_at: Option<String>,
+    model: Option<String>,
+    input_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
+/// Antigravity transcript: each `PLANNER_RESPONSE` step is one model call; its input excludes cache reads.
+fn add_antigravity_usage(data: &[u8], history: &mut History) {
+    let mut steps = HashMap::new();
+    for step in json_lines::<AntigravityStep>(data, history) {
+        if step.kind.as_deref() != Some("PLANNER_RESPONSE") {
+            continue;
+        }
+        let time = step.created_at.as_deref().and_then(|time| DateTime::parse_from_rfc3339(time).ok());
+        let model = step.model.as_deref().and_then(usage_label).map(str::to_owned);
+        let tokens = sum_counts(&[step.input_tokens, step.cache_read_tokens, step.output_tokens]);
+        match (step.step_index, time, model, tokens) {
+            (Some(index), Some(time), Some(model), Some(tokens)) => {
+                steps.insert(index, (time.timestamp(), model, tokens));
+            }
+            _ => history.incomplete = true,
+        }
+    }
+    for (time, model, tokens) in steps.into_values() {
+        history.add_tokens(time, tokens, &format!("Antigravity · {model}"));
+    }
+}
+
+#[derive(Deserialize)]
+struct CursorUsage {
+    generation_id: String,
+    timestamp: i64,
+    model: Option<String>,
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    cache_write_tokens: Option<u64>,
+}
+
+fn add_cursor_usage(data: &[u8], history: &mut History) {
+    let mut seen = HashSet::new();
+    for row in json_lines::<CursorUsage>(data, history) {
+        if !seen.insert(row.generation_id) {
+            continue;
+        }
+        let counts = [row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens];
+        let Some(tokens) = sum_counts(&counts) else {
+            history.incomplete = true;
+            continue;
+        };
+        let model = row.model.as_deref().and_then(usage_label).unwrap_or("model bilinmiyor");
+        history.add_tokens(row.timestamp, tokens, &format!("Cursor · {model}"));
+    }
 }
 
 fn read_claude_history(history: &mut History) {
@@ -1600,5 +1800,98 @@ mod tests {
         );
         assert_eq!(history.points[23].tokens, Some(4));
         assert!(history.incomplete);
+    }
+
+    // The 24-hour window ending at 1970-01-02 00:00 UTC opens at 01:00 on day 0.
+    fn window() -> History {
+        History::new(BUCKET_COUNT as i64 * 3600 + 5)
+    }
+
+    #[test]
+    fn reads_grok_turn_usage_by_model_with_session_model_fallback() {
+        let mut history = window();
+        let usage = json!({
+            "session": {"totalTokens": 999},
+            "turns": [
+                {"endedAt": "1970-01-01T01:10:00Z", "totalTokens": 30, "modelUsage": {
+                    "grok-4.7": {"totalTokens": 20}, "grok-code": {"totalTokens": 10}}},
+                {"endedAt": "1970-01-01T02:30:00+00:00", "totalTokens": 7, "primaryModelId": "", "modelUsage": {}},
+                {"endedAt": "1970-01-01T00:10:00Z", "modelUsage": {"grok-4.7": {"totalTokens": 50}}}
+            ]
+        });
+        add_grok_usage(usage.to_string().as_bytes(), Some("grok-4.7"), &mut history);
+        assert_eq!(history.points[0].tokens, Some(30));
+        assert_eq!(
+            history.points[0].models,
+            BTreeMap::from([("Grok · grok-4.7".into(), 20), ("Grok · grok-code".into(), 10)])
+        );
+        assert_eq!(history.points[1].models, BTreeMap::from([("Grok · grok-4.7".into(), 7)]));
+        assert!(!history.incomplete, "session totals and turns before the window are not errors");
+
+        add_grok_usage(br#"{"turns":[{"endedAt":"1970-01-01T01:10:00Z","totalTokens":5}]}"#, None, &mut history);
+        assert!(history.incomplete, "tokens without any model are not attributed");
+        assert_eq!(history.points[0].tokens, Some(30));
+    }
+
+    #[test]
+    fn reads_antigravity_planner_steps_once_and_skips_an_unfinished_line() {
+        let mut history = window();
+        let step = |index: u64, time: &str, input: u64| {
+            json!({"step_index": index, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": time,
+                "model": "gemini-x", "input_tokens": input, "cache_read_tokens": 100, "output_tokens": 5,
+                "content": "private"}).to_string()
+        };
+        let transcript = [
+            json!({"step_index": 0, "type": "USER_INPUT", "created_at": "1970-01-01T01:00:00Z", "content": "private"}).to_string(),
+            step(1, "1970-01-01T01:20:00Z", 10),
+            step(1, "1970-01-01T01:20:00Z", 10),
+            step(3, "1970-01-01T02:05:00Z", 20),
+            "{\"step_index\":4,\"type\":\"PLANNER".to_owned(),
+        ]
+        .join("\n");
+        add_antigravity_usage(transcript.as_bytes(), &mut history);
+        assert_eq!(history.points[0].models, BTreeMap::from([("Antigravity · gemini-x".into(), 115)]));
+        assert_eq!(history.points[1].models, BTreeMap::from([("Antigravity · gemini-x".into(), 125)]));
+        assert!(!history.incomplete);
+
+        add_antigravity_usage(b"{broken\n{}\n", &mut history);
+        assert!(history.incomplete, "a broken complete line is reported");
+    }
+
+    #[test]
+    fn reads_cursor_stop_records_deduplicated_by_generation() {
+        let mut history = window();
+        let row = |id: &str, time: i64, model: Option<&str>| {
+            json!({"generation_id": id, "timestamp": time, "model": model,
+                "input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 20, "cache_write_tokens": 1}).to_string()
+        };
+        let file = [
+            row("g1", 3700, Some("claude-4.5-sonnet")),
+            row("g1", 3700, Some("claude-4.5-sonnet")),
+            row("g2", 7300, None),
+            json!({"generation_id": "g3", "timestamp": 3700, "model": "x"}).to_string(),
+            String::new(),
+        ]
+        .join("\n");
+        add_cursor_usage(file.as_bytes(), &mut history);
+        assert_eq!(history.points[0].models, BTreeMap::from([("Cursor · claude-4.5-sonnet".into(), 35)]));
+        assert_eq!(history.points[1].models, BTreeMap::from([("Cursor · model bilinmiyor".into(), 35)]));
+        assert!(history.incomplete, "a record without token counts is not shown as zero");
+    }
+
+    #[test]
+    fn recent_session_files_skip_old_and_missing_usage_files() {
+        let root = std::env::temp_dir().join(format!("docket-usage-{}-{}", std::process::id(), Utc::now().timestamp_nanos_opt().unwrap()));
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("empty")).unwrap();
+        fs::write(root.join("a/usage.json"), "{}").unwrap();
+        let mut history = History::new(Utc::now().timestamp());
+        let files = recent_session_files(&root, "usage.json", &mut history);
+        assert_eq!(files, vec![(root.join("a"), b"{}".to_vec())]);
+        let mut future = History::new(Utc::now().timestamp() + 48 * 3600);
+        assert!(recent_session_files(&root, "usage.json", &mut future).is_empty());
+        assert!(recent_session_files(&root.join("absent"), "usage.json", &mut future).is_empty());
+        assert!(!history.incomplete && !future.incomplete);
+        fs::remove_dir_all(root).unwrap();
     }
 }

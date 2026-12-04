@@ -59,3 +59,31 @@ test("Cursor hook reporter ignores hooks that Grok runs from ~/.cursor/hooks.jso
   report(event, config, {});
   assert.equal(fs.existsSync(path.join(config, "dev.mustafarikan.docket", "cursor-presence", "grok_1.json")), true);
 });
+
+test("Cursor stop hook appends one owner-only usage line per generation and caps the file", { skip: process.platform === "win32" }, t => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), "docket-cursor-"));
+  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const file = path.join(config, "dev.mustafarikan.docket", "cursor-usage.jsonl");
+  report({ hook_event_name: "sessionStart", session_id: "chat_1", model: "Model X" }, config);
+  const stop = {
+    hook_event_name: "stop", conversation_id: "chat_1", generation_id: "gen_1", status: "completed",
+    input_tokens: 10, output_tokens: 4, cache_read_tokens: 20, cache_write_tokens: 1, user_email: "a@b.c",
+  };
+  report(stop, config);
+  report(stop, config);
+  const lines = fs.readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(lines.length, 1, "same generation is recorded once");
+  assert.deepEqual(Object.keys(lines[0]).sort(),
+    ["cache_read_tokens", "cache_write_tokens", "generation_id", "input_tokens", "model", "output_tokens", "timestamp"]);
+  assert.equal(lines[0].model, "Model X", "falls back to the model seen at session start");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+
+  report({ hook_event_name: "stop", conversation_id: "chat_1", generation_id: "gen_2" }, config);
+  assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 1, "no token counts, no line");
+
+  fs.writeFileSync(file, `${JSON.stringify({ generation_id: "old", pad: "x".repeat(1024 * 1024) })}\n`.repeat(2));
+  report({ ...stop, generation_id: "gen_3" }, config);
+  const capped = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.ok(fs.statSync(file).size <= 2 * 1024 * 1024);
+  assert.equal(JSON.parse(capped.at(-1)).generation_id, "gen_3");
+});

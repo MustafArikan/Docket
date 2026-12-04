@@ -25,6 +25,7 @@ pub struct Session {
     pub session_id: String,
     pub updated_at: i64,
     pub message: &'static str,
+    pub context_percent: Option<f64>,
 }
 
 pub async fn read_sessions() -> Result<Vec<Session>, String> {
@@ -66,6 +67,9 @@ pub async fn read_sessions() -> Result<Vec<Session>, String> {
     .ok_or_else(unavailable)?;
     let mut sessions = claude_sessions(&output).ok_or_else(unavailable)?;
     read_session_models(&mut sessions);
+    if let Some(directory) = dirs::config_dir() {
+        read_session_context(&mut sessions, &directory.join("dev.mustafarikan.docket/claude-presence"));
+    }
     Ok(sessions)
 }
 
@@ -109,10 +113,34 @@ fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
                     model: row.model.filter(|model| valid_model(model)),
                     updated_at: row.started_at / 1000,
                     message,
+                    context_percent: None,
                 })
             })
             .collect(),
     )
+}
+
+/// Context use written per session by integrations/claude/statusline.mjs.
+fn read_session_context(sessions: &mut [Session], directory: &Path) {
+    for session in sessions {
+        let id = &session.session_id;
+        if !(1..=128).contains(&id.len())
+            || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            continue;
+        }
+        let mut data = Vec::new();
+        let read = File::open(directory.join(format!("{id}.json")))
+            .and_then(|file| file.take(4097).read_to_end(&mut data));
+        if read.is_err() || data.len() > 4096 {
+            continue;
+        }
+        session.context_percent = serde_json::from_slice::<Value>(&data)
+            .ok()
+            .filter(|report| report["session_id"].as_str() == Some(id.as_str()))
+            .and_then(|report| report["context_percent"].as_f64())
+            .filter(|percent| (0.0..=100.0).contains(percent));
+    }
 }
 
 pub(crate) fn valid_model(model: &str) -> bool {
@@ -271,5 +299,27 @@ mod tests {
         assert_eq!(rows[0].message, "Boşta");
         assert!(!valid_model("<synthetic>"));
         assert!(!valid_model("not a model"));
+    }
+
+    #[test]
+    fn context_comes_only_from_the_matching_session_report() {
+        let directory = std::env::temp_dir().join(format!("docket-claude-ctx-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("a.json"), r#"{"session_id":"a","context_percent":61.5}"#).unwrap();
+        std::fs::write(directory.join("b.json"), r#"{"session_id":"other","context_percent":10}"#).unwrap();
+        std::fs::write(directory.join("c.json"), r#"{"session_id":"c","context_percent":140}"#).unwrap();
+        let mut sessions = claude_sessions(
+            br#"[
+                {"sessionId":"a","pid":1,"cwd":"/w","status":"idle","startedAt":1},
+                {"sessionId":"b","pid":2,"cwd":"/w","status":"idle","startedAt":1},
+                {"sessionId":"c","pid":3,"cwd":"/w","status":"idle","startedAt":1},
+                {"sessionId":"none","pid":4,"cwd":"/w","status":"idle","startedAt":1}
+            ]"#,
+        )
+        .unwrap();
+        read_session_context(&mut sessions, &directory);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let context: Vec<_> = sessions.iter().map(|session| session.context_percent).collect();
+        assert_eq!(context, vec![Some(61.5), None, None, None]);
     }
 }

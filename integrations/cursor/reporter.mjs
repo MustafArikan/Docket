@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 
 const MAX_INPUT = 1024 * 1024;
 const MAX_REPORT = 8 * 1024;
+const MAX_USAGE = 2 * 1024 * 1024;
+const TOKEN_FIELDS = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"];
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const ALLOWED_EVENTS = new Map([
   ["sessionStart", "idle"],
@@ -88,6 +90,42 @@ function atomicWrite(target, data, directory) {
   }
 }
 
+// One line per `stop` generation for Docket's token chart (src-tauri/src/usage.rs); no prompt, text or email.
+export function recordUsage(event, root, now = Date.now(), knownModel = null) {
+  const generationId = event?.generation_id;
+  if (typeof generationId !== "string" || !SESSION_ID.test(generationId)) return false;
+  const counts = Object.fromEntries(TOKEN_FIELDS
+    .filter(field => Number.isSafeInteger(event[field]) && event[field] >= 0)
+    .map(field => [field, event[field]]));
+  if (!Object.keys(counts).length) return false;
+  const directory = path.join(path.resolve(root), "dev.mustafarikan.docket");
+  const target = path.join(directory, "cursor-usage.jsonl");
+  let lines = [];
+  try {
+    const stat = fs.lstatSync(target);
+    if (!stat.isFile()) return false;
+    // Unreadable or oversized history is dropped, not appended to.
+    if (stat.size <= MAX_USAGE * 2) lines = fs.readFileSync(target, "utf8").split("\n").filter(Boolean);
+  } catch (error) {
+    if (error.code !== "ENOENT") return false;
+  }
+  if (lines.some(line => line.includes(`"generation_id":${JSON.stringify(generationId)}`))) return false;
+  const line = JSON.stringify({
+    generation_id: generationId,
+    timestamp: Math.floor(now / 1000),
+    model: label(event.model_id || event.model) || label(knownModel),
+    ...counts,
+  });
+  lines.push(line);
+  // Drop the oldest lines so the file stays under ~2 MB.
+  let size = lines.reduce((total, item) => total + Buffer.byteLength(item) + 1, 0);
+  while (size > MAX_USAGE && lines.length > 1) size -= Buffer.byteLength(lines.shift()) + 1;
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // shortcut: two simultaneous stop hooks can lose one line (last rename wins); use a lock file if that shows up.
+  atomicWrite(target, lines.join("\n") + "\n", directory);
+  return true;
+}
+
 export function report(event, root = configDir(), env = process.env) {
   // Grok also runs ~/.cursor/hooks.json; its sessions are read from Grok's own files instead.
   if (env.GROK_SESSION_ID || env.GROK_HOOK_EVENT) return;
@@ -108,6 +146,9 @@ export function report(event, root = configDir(), env = process.env) {
   const project = Array.isArray(roots) && typeof roots[0] === "string"
     ? label(path.basename(roots[0])) : null;
   const old = validExisting(target, sessionId);
+  if (eventName === "stop") {
+    try { recordUsage(event, root, Date.now(), old?.model); } catch {}
+  }
   const row = {
     session_id: sessionId,
     updated_at: Math.floor(Date.now() / 1000),

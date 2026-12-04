@@ -26,6 +26,7 @@ The command replaces Claude Code's custom status line, so it also prints a short
 ## Data and limits
 
 - File: `~/.cache/docket/claude-limits.json` (`$XDG_CACHE_HOME/docket` if set; `~/Library/Caches/docket` on macOS; `%LOCALAPPDATA%\docket` on Windows). Contents: `observed_at`, `five_hour` and `seven_day` with `used_percentage` and `resets_at`. Written atomically with user-only permissions.
+- Session context: `dev.mustafarikan.docket/claude-presence/<session_id>.json` under the config directory (`$XDG_CONFIG_HOME` or `~/.config`), holding only `session_id`, `context_window.used_percentage` and the time. Docket shows it as "Bağlam %N" on the matching session row.
 - `rate_limits` appears only after the first API response in a session and only for subscribers. Without it the reporter leaves the last file in place. API-key users get no limit data, and Docket says so.
 - The numbers update only when Claude Code refreshes its status line. Docket shows a window whose `resets_at` has passed as stale ("eski"), not as current.
 

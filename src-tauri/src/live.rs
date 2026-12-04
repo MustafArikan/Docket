@@ -416,7 +416,7 @@ async fn read_claude() -> Result<ProviderRows, String> {
                 model: session.model,
                 updated_at: session.updated_at,
                 can_compact: false,
-                context_percent: None,
+                context_percent: session.context_percent,
                 message: Some(session.message),
             })
             .collect(),

@@ -8,6 +8,32 @@ const providerNames = {
   grok: "Grok"
 };
 
+// These agents compact only from their own prompt; verified: Claude/Grok/agy `/compact`, Cursor 1.6+ `/summarize`.
+const compactCommands = {
+  claude: "/compact",
+  grok: "/compact",
+  antigravity: "/compact",
+  cursor: "/summarize"
+};
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    return copied;
+  }
+}
+
 function element(tag, className, value) {
   const node = document.createElement(tag);
   node.className = className;
@@ -87,10 +113,21 @@ export function bindLiveProviders(desktop, showToast) {
 
     const key = sessionKey(session.provider, session.id);
     const data = {provider: session.provider, id: session.id};
-    if (session.canCompact) {
+    const context = Number.isFinite(session.contextPercent) && session.contextPercent >= 0 && session.contextPercent <= 100
+      ? session.contextPercent : null;
+    const command = compactCommands[session.provider];
+    if (!session.canCompact && command && context !== null && context >= 50) {
+      const button = action(`${command} kopyala`, "btn-small live-compact", async () => {
+        showToast(await copyText(command)
+          ? `${command} komutu kopyalandı, terminale yapıştır`
+          : `Kopyalanamadı · ${providerNames[session.provider]} içinde ${command} yaz`);
+      });
+      button.setAttribute("aria-label", `${providerNames[session.provider]} compact komutunu (${command}) kopyala`);
+      header.append(button);
+    } else if (session.canCompact) {
       const button = action("Compact et", "btn-small live-compact", () => send("compact_live_session", data, key, session.provider === "codex" ? "Compact isteği gönderildi." : "Compact tamamlandı."));
       button.disabled = busy.has(key);
-      if (Number.isFinite(session.contextPercent) && session.contextPercent >= 50) {
+      if (context !== null && context >= 50) {
         header.append(button);
       } else {
         const menu = element("details", "live-session-menu", "");
@@ -112,11 +149,11 @@ export function bindLiveProviders(desktop, showToast) {
         row.append(element("p", "live-session-model", session.model));
       }
     }
-    if ((session.provider === "antigravity" || session.provider === "grok") && Number.isFinite(session.contextPercent)
-      && session.contextPercent >= 0 && session.contextPercent <= 100) {
-      const context = element("p", "live-session-model live-session-context", `Bağlam %${Math.round(session.contextPercent)}`);
-      context.setAttribute("aria-label", `Bağlam kullanımı yüzde ${Math.round(session.contextPercent)}`);
-      row.append(context);
+    if (!session.placeholder) {
+      const known = context !== null;
+      const line = element("p", "live-session-model live-session-context", known ? `Bağlam %${Math.round(context)}` : "Bağlam bilinmiyor");
+      line.setAttribute("aria-label", known ? `Bağlam kullanımı yüzde ${Math.round(context)}` : "Bağlam kullanımı bilinmiyor");
+      row.append(line);
     }
     for (const approval of approvals) row.append(approvalCard(approval));
     return row;
@@ -194,7 +231,7 @@ export function bindLiveProviders(desktop, showToast) {
     });
     for (const pending of approvalsBySession.values()) {
       const {provider, sessionId} = pending[0];
-      rows.push(sessionRow({provider, id: sessionId, title: "Oturum bilgisi yok"}, pending));
+      rows.push(sessionRow({provider, id: sessionId, title: "Oturum bilgisi yok", placeholder: true}, pending));
     }
     sessionList.replaceChildren(...rows);
     sessionCount.textContent = sessions.length ? `${sessions.length} aktif` : "";

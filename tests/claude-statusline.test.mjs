@@ -20,7 +20,7 @@ const payload = {
 
 function run(cache, input) {
   return spawnSync(process.execPath, [script], {
-    input, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: cache },
+    input, encoding: "utf8", env: { ...process.env, XDG_CACHE_HOME: cache, XDG_CONFIG_HOME: cache },
   });
 }
 
@@ -60,6 +60,23 @@ test("out-of-range percentages are dropped, not clamped", async () => {
     const limits = report({ rate_limits: { five_hour: { used_percentage: 140, resets_at: 1 }, seven_day: { used_percentage: "5" } } }, file);
     assert.deepEqual(limits, { fiveHour: null, sevenDay: null });
     assert.equal(fs.existsSync(file), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Claude status line records only session context use, owner-only", { skip: process.platform === "win32" }, async () => {
+  const { reportContext } = await import(`${new URL("../integrations/claude/statusline.mjs", import.meta.url).href}?c=${Date.now()}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docket-claude-"));
+  try {
+    assert.equal(reportContext({ ...payload, session_id: "abc-1" }, dir, 5000), true);
+    const file = path.join(dir, "abc-1.json");
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { session_id: "abc-1", context_percent: 8, observed_at: 5000 });
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(reportContext({ ...payload, session_id: "../x" }, dir), false);
+    assert.equal(reportContext({ session_id: "abc-2", context_window: { used_percentage: 140 } }, dir), false);
+    assert.equal(reportContext({ session_id: "abc-3" }, dir), false);
+    assert.deepEqual(fs.readdirSync(dir), ["abc-1.json"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

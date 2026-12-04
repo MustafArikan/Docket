@@ -80,6 +80,8 @@ try {
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.nativeCalls = [];
     window.scheduled = [];
+    window.copied = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied.push(text); } } });
     window.codexUsage = {
       quota: {status:'partial', data:{primary:{usedPercent:100, windowDurationMins:300, resetsAt:1795690800}, secondary:null}},
       agents: [
@@ -147,8 +149,25 @@ try {
   assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList .session-sub")).some(row => row.textContent === "Cursor · docket")'), true);
   assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Cursor Agent").querySelector("use").getAttribute("href")'), '#i-cursor');
   assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList .session-sub")).some(row => row.textContent === "Antigravity · docket · idle")'), true);
-  assert.equal(await text('#liveSessionList .live-session-context'), 'Bağlam %74');
-  assert.equal(await evaluate('Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Antigravity CLI").querySelectorAll("button").length'), 0);
+  const liveRow = title => `Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === ${JSON.stringify(title)})`;
+  const rowText = (title, selector) => evaluate(`${liveRow(title)}.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
+  const rowButtons = title => evaluate(`Array.from(${liveRow(title)}.querySelectorAll(".session button"), b => b.textContent)`);
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#liveSessionList .live-session-context"), p => p.textContent)'),
+    ['Bağlam %49', 'Bağlam %50', 'Bağlam %99', 'Bağlam bilinmiyor', 'Bağlam bilinmiyor', 'Bağlam %74', 'Bağlam %12'],
+    'Her oturum bağlamını gösterir; bilinmeyen değer uydurulmaz; onay-yalnız satırda bağlam satırı yok');
+  assert.deepEqual(await rowButtons('<b>Proje incelemesi</b>'), ['Compact et'], '%50 altı: compact ⋯ menüsünde');
+  assert.equal(await evaluate(`${liveRow('<b>Proje incelemesi</b>')}.querySelector(".live-session-menu .live-compact") !== null`), true);
+  assert.equal(await evaluate(`${liveRow('Build')}.querySelector(".session > .live-compact")?.textContent`), 'Compact et', '%50 ve üstü: gerçek compact görünür');
+  assert.deepEqual(await rowButtons('Claude'), ['/compact kopyala']);
+  assert.deepEqual(await rowButtons('Antigravity CLI'), ['/compact kopyala']);
+  assert.deepEqual(await rowButtons('Cursor Agent'), [], 'Cursor bağlamı bilinmiyor: düğme yok');
+  await evaluate(`${liveRow('Antigravity CLI')}.querySelector(".live-compact").click()`);
+  await sleep(50);
+  assert.equal(await text('#toast'), '/compact komutu kopyalandı, terminale yapıştır');
+  assert.deepEqual(await evaluate('window.copied'), ['/compact']);
+  await sleep(3100); // let the toast expire so later checks see a silent refresh
+  assert.equal(await evaluate('window.nativeCalls.some(c => c.command === "compact_live_session")'), false, 'Kopyalama düğmesi IPC çağırmaz');
+  assert.equal(await rowText('Antigravity CLI', '.live-session-context'), 'Bağlam %74');
   const grokRow = 'Array.from(document.querySelectorAll("#liveSessionList > li")).find(row => row.querySelector(".session-title")?.textContent === "Grok Plan")';
   assert.equal(await evaluate(`${grokRow}.querySelector(".live-session-context").textContent`), 'Bağlam %12');
   assert.equal(await evaluate(`${grokRow}.querySelector(".session-sub").textContent`), 'Grok · home · Boşta');
@@ -257,7 +276,8 @@ try {
   await click('#liveSessionList > li:nth-child(2) .live-compact');
   assert.equal(await evaluate(`window.nativeCalls.some(c => c.command === 'compact_live_session' &&
     c.args.provider === 'opencode' && c.args.id === 'codex-123')`), true);
-  assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(3) button")'), null);
+  assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(3) .session button").textContent'), '/compact kopyala',
+    'Claude dışarıdan compact edilemez: komut kopyalanır');
   assert.equal(await evaluate('document.querySelector("#liveSessionList > li:nth-child(4) .live-session-menu").open'), false);
   await evaluate('window.codexUsageError = true; window.liveProviders = null');
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 416, height: 260, deviceScaleFactor: 1, mobile: false });
