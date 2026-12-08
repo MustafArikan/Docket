@@ -6,6 +6,7 @@
 - Düzeltme: `tests/config-root.mjs` her platformun beklediği ortam değişkenlerini (HOME/USERPROFILE/APPDATA/XDG_CONFIG_HOME) ayarlıyor; üç test dosyası bunu kullanıyor. Windows'ta POSIX izin biti olmadığından `0o600` doğrulaması yalnızca Windows dışında yapılıyor.
 - İkinci kök neden: `npm run verify` her çalıştırmada farklı yerde kırılıyordu (genişlik 376/380, uyarı rengi eski palette kalıyor): `tests/browser.mjs` `evaluate` yavaş runner'larda viewport/stil değişikliğinden bir kare önce okuyordu. Her okumadan önce iki kare (en fazla 150 ms) bekleniyor.
 - Üçüncü kök neden: `futures_util::join!` özelliği `async-await-macro` ister; `Cargo.toml` yalnızca `sink` açıyordu. Linux'ta başka bağımlılıklar özelliği açtığı için derleniyordu, Windows/macOS'ta `cargo test` derlenemiyordu. Özellik açıkça eklendi (sürüm değişmedi, Cargo.lock aynı).
+- Dördüncü kök neden (Rust testleri): test geçici klasörleri nanosaniye saatiyle adlandırılıyordu; Windows/macOS'ta saat kaba olduğundan paralel testler aynı klasöre düştü (`AlreadyExists`). Sayaç eklendi (antigravity, approvals, cursor, grok). Ölü hook PID'ini eleme yalnızca Linux'ta (`/proc`) uygulanıyor; bu doğrulama ayrı bir `#[cfg(target_os = "linux")]` teste ayrıldı, diğer platformlarda hook'un kendi zaman aşımı temizler.
 - Doğrulama: Linux'ta `npm test` 41/41, `verify` PASS. Windows/macOS sonucu CI'da izlenecek.
 
 ## 4 Aralık 2026 — çoklu ajan: limit, onay, token, compact

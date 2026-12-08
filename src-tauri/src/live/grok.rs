@@ -145,8 +145,10 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let counter = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let path = std::env::temp_dir().join(format!("docket-grok-{}-{nanos}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("docket-grok-{}-{nanos}-{counter}", std::process::id()));
             fs::create_dir_all(&path).unwrap();
             Self(path)
         }
