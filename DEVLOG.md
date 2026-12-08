@@ -4,7 +4,8 @@
 
 - Kök neden: `claude-permission`, `hook-approvals` ve `grok-statusline` testleri betiklere sahte yapılandırma klasörünü yalnızca `XDG_CONFIG_HOME` ile veriyordu. Betikler Windows'ta `APPDATA`, macOS'ta `~/Library/Application Support` kullandığı için gerçek kullanıcı klasörüne bakıp istek dosyasını bulamadı ("Unexpected end of JSON input", "request was written while waiting").
 - Düzeltme: `tests/config-root.mjs` her platformun beklediği ortam değişkenlerini (HOME/USERPROFILE/APPDATA/XDG_CONFIG_HOME) ayarlıyor; üç test dosyası bunu kullanıyor. Windows'ta POSIX izin biti olmadığından `0o600` doğrulaması yalnızca Windows dışında yapılıyor.
-- Doğrulama: Linux'ta `npm test` 41/41. Windows/macOS sonucu CI'da izlenecek.
+- İkinci kök neden: `npm run verify` her çalıştırmada farklı yerde kırılıyordu (genişlik 376/380, uyarı rengi eski palette kalıyor): `tests/browser.mjs` `evaluate` yavaş runner'larda viewport/stil değişikliğinden bir kare önce okuyordu. Her okumadan önce iki kare (en fazla 150 ms) bekleniyor.
+- Doğrulama: Linux'ta `npm test` 41/41, `verify` PASS. Windows/macOS sonucu CI'da izlenecek.
 
 ## 4 Aralık 2026 — çoklu ajan: limit, onay, token, compact
 
