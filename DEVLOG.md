@@ -1,5 +1,11 @@
 # Docket — devam notları
 
+## 9 Aralık 2026 — CI: windows/macos onay ve Grok testleri
+
+- Kök neden: `claude-permission`, `hook-approvals` ve `grok-statusline` testleri betiklere sahte yapılandırma klasörünü yalnızca `XDG_CONFIG_HOME` ile veriyordu. Betikler Windows'ta `APPDATA`, macOS'ta `~/Library/Application Support` kullandığı için gerçek kullanıcı klasörüne bakıp istek dosyasını bulamadı ("Unexpected end of JSON input", "request was written while waiting").
+- Düzeltme: `tests/config-root.mjs` her platformun beklediği ortam değişkenlerini (HOME/USERPROFILE/APPDATA/XDG_CONFIG_HOME) ayarlıyor; üç test dosyası bunu kullanıyor. Windows'ta POSIX izin biti olmadığından `0o600` doğrulaması yalnızca Windows dışında yapılıyor.
+- Doğrulama: Linux'ta `npm test` 41/41. Windows/macOS sonucu CI'da izlenecek.
+
 ## 4 Aralık 2026 — çoklu ajan: limit, onay, token, compact
 
 - CI windows/macos `verify` kırmızısının nedeni CSS değil test harness yarışıydı: `Page.navigate` yeni belge yüklenmeden dönüyor, ölçüm `.embed` sınıfı eklenmeden yapılıyordu (416-40=376, 420-40=380). `tests/browser.mjs` düzeltildi.
