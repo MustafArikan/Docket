@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { configRoot } from "./config-root.mjs";
 import { line, report } from "../integrations/grok/statusline.mjs";
 
 const payload = {
@@ -36,13 +37,13 @@ test("Grok status line stores only context, model and turn state; skips unsafe I
 });
 
 test("Grok status line prints a row even when the payload is unusable", t => {
-  const config = fs.mkdtempSync(path.join(os.tmpdir(), "docket-grok-"));
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const { root: config, env, cleanup } = configRoot("docket-grok-");
+  t.after(cleanup);
   const script = fileURLToPath(new URL("../integrations/grok/statusline.mjs", import.meta.url));
-  const run = spawnSync(process.execPath, [script], { input: "{not json", env: { ...process.env, XDG_CONFIG_HOME: config } });
+  const run = spawnSync(process.execPath, [script], { input: "{not json", env: { ...process.env, ...env } });
   assert.equal(run.status, 0);
   assert.equal(run.stdout.toString(), "Docket\n");
-  const ok = spawnSync(process.execPath, [script], { input: JSON.stringify(payload), env: { ...process.env, XDG_CONFIG_HOME: config } });
+  const ok = spawnSync(process.execPath, [script], { input: JSON.stringify(payload), env: { ...process.env, ...env } });
   assert.equal(ok.stdout.toString(), "docket │ Grok 4.7 │ 12% ctx\n");
   assert.equal(fs.existsSync(path.join(config, "dev.mustafarikan.docket", "grok-presence", "4509b2c9-17ce.json")), true);
 });

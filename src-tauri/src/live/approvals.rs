@@ -210,8 +210,10 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let counter = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "docket-approvals-test-{}-{}",
+                "docket-approvals-test-{}-{}-{counter}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -239,6 +241,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn dead_pid() -> u32 {
         let mut child = std::process::Command::new("true").spawn().unwrap();
         let pid = child.id();
@@ -251,7 +254,6 @@ mod tests {
         let fixture = Fixture::new();
         let me = std::process::id();
         fixture.request("live", "claude", me);
-        fixture.request("dead", "claude", dead_pid());
         fixture.request("codex", "codex", me);
         fixture.request("mismatch", "claude", me);
         fs::rename(fixture.0.join("mismatch.json"), fixture.0.join("other.json")).unwrap();
@@ -262,6 +264,18 @@ mod tests {
         assert_eq!(requests[0].id, "live");
         assert_eq!(requests[0].provider, "claude");
         assert_eq!(requests[0].summary.as_deref(), Some("npm test"));
+    }
+
+    // process_alive only checks liveness on Linux (/proc); elsewhere the hook's own timeout cleans up.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drops_requests_of_dead_hooks() {
+        let fixture = Fixture::new();
+        fixture.request("live", "claude", std::process::id());
+        fixture.request("dead", "claude", dead_pid());
+
+        let requests = read_requests_from(&fixture.0);
+        assert_eq!(requests.len(), 1);
         assert!(!fixture.0.join("dead.json").exists(), "dead hook's request is removed");
     }
 

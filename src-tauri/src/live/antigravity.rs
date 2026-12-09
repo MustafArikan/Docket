@@ -219,11 +219,14 @@ mod tests {
     }
 
     fn temp_directory() -> PathBuf {
+        // A counter keeps parallel tests apart where the clock is too coarse (Windows, macOS).
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!("docket-ag-{}-{unique}", std::process::id()));
+        let counter = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!("docket-ag-{}-{unique}-{counter}", std::process::id()));
         fs::create_dir(&directory).unwrap();
         directory
     }

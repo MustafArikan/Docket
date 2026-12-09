@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { configRoot, envFor, removeConfigRoot } from "./config-root.mjs";
 import { summary } from "../integrations/approvals.mjs";
 
 const script = fileURLToPath(new URL("../integrations/claude/permission.mjs", import.meta.url));
@@ -17,7 +18,7 @@ const payload = {
 };
 
 function setup({ alive = true } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "docket-approval-"));
+  const { root } = configRoot("docket-approval-");
   const directory = path.join(root, "dev.mustafarikan.docket", "approvals");
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (alive) fs.writeFileSync(path.join(directory, "docket.alive"), "1");
@@ -29,7 +30,7 @@ function run(root, { input = JSON.stringify(payload), timeout = "5", answer } = 
   const directory = path.join(root, "dev.mustafarikan.docket", "approvals");
   const started = Date.now();
   const child = spawn(process.execPath, [script], {
-    env: { ...process.env, XDG_CONFIG_HOME: root, DOCKET_APPROVAL_TIMEOUT: timeout },
+    env: { ...process.env, ...envFor(root), DOCKET_APPROVAL_TIMEOUT: timeout },
   });
   let stdout = "";
   child.stdout.on("data", chunk => { stdout += chunk; });
@@ -60,7 +61,7 @@ test("Docket not running: exits at once with no output and writes nothing", asyn
     assert.ok(result.elapsed < 3000, `took ${result.elapsed} ms`);
     assert.deepEqual(result.left, []);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 
@@ -73,7 +74,7 @@ test("a stale heartbeat counts as Docket not running", async () => {
     assert.equal(result.stdout, "");
     assert.ok(result.elapsed < 3000);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 
@@ -85,7 +86,8 @@ test("allow: request file is private and redacted, output allows, files cleaned 
     assert.deepEqual(JSON.parse(result.stdout), {
       hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
     });
-    assert.equal(result.seen.mode, 0o600);
+    // Windows has no POSIX mode bits; the file is private through the per-user profile ACLs.
+    if (process.platform !== "win32") assert.equal(result.seen.mode, 0o600);
     const { request } = result.seen;
     assert.deepEqual(Object.keys(request).sort(),
       ["created_at", "cwd", "hook_pid", "id", "provider", "session_id", "summary", "tool_name"]);
@@ -95,7 +97,7 @@ test("allow: request file is private and redacted, output allows, files cleaned 
     assert.equal(request.summary, "API_TOKEN=*** npm publish");
     assert.deepEqual(result.left, ["docket.alive"]);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 
@@ -108,7 +110,7 @@ test("deny: output denies with a message", async () => {
     assert.equal(typeof decision.message, "string");
     assert.deepEqual(result.left, ["docket.alive"]);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 
@@ -123,7 +125,7 @@ test("timeout: no output, files cleaned up", async () => {
     assert.ok(result.elapsed >= 900);
     assert.deepEqual(result.left, ["docket.alive"]);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 
@@ -135,7 +137,7 @@ test("malformed or unknown decisions never allow", async () => {
       assert.equal(result.stdout, "", bad);
       assert.deepEqual(result.left, ["docket.alive"]);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      removeConfigRoot(root);
     }
   }
 });
@@ -150,7 +152,7 @@ test("broken input, other events and native-only tools produce no decision", asy
       assert.equal(result.seen, undefined);
     }
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeConfigRoot(root);
   }
 });
 

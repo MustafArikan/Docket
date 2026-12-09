@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { configRoot, envFor, removeConfigRoot } from "./config-root.mjs";
 import * as cursor from "../integrations/cursor/approval.mjs";
 import * as antigravity from "../integrations/antigravity/approval.mjs";
 import * as grok from "../integrations/grok/approval.mjs";
@@ -34,11 +35,11 @@ const tools = {
 };
 
 function setup(alive = { at: 1, scope: "all" }) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "docket-hooks-"));
+  const { root } = configRoot("docket-hooks-");
   const directory = path.join(root, "dev.mustafarikan.docket", "approvals");
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (alive) fs.writeFileSync(path.join(directory, "docket.alive"), JSON.stringify(alive));
-  return { root, directory, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, directory, cleanup: () => removeConfigRoot(root) };
 }
 
 // Plays Docket: answers the first request with `behavior` and records it.
@@ -110,7 +111,7 @@ for (const [provider, tool] of Object.entries(tools)) {
     const script = fileURLToPath(new URL(`../integrations/${provider}/approval.mjs`, import.meta.url));
     try {
       for (const input of [JSON.stringify(tool.payload), "{broken"]) {
-        const result = spawnSync(process.execPath, [script], { input, env: { ...process.env, XDG_CONFIG_HOME: root, GROK_SESSION_ID: "", GROK_HOOK_EVENT: "" }, timeout: 5000 });
+        const result = spawnSync(process.execPath, [script], { input, env: { ...process.env, ...envFor(root), GROK_SESSION_ID: "", GROK_HOOK_EVENT: "" }, timeout: 5000 });
         assert.equal(result.status, 0);
         assert.deepEqual(JSON.parse(result.stdout), tool.fallback, input);
       }
@@ -123,7 +124,7 @@ for (const [provider, tool] of Object.entries(tools)) {
 test("Cursor and Antigravity hooks skip Docket under Grok but still answer ask", () => {
   const { root, directory, cleanup } = setup();
   try {
-    const env = { ...process.env, XDG_CONFIG_HOME: root, GROK_SESSION_ID: "g-1" };
+    const env = { ...process.env, ...envFor(root), GROK_SESSION_ID: "g-1" };
     const shell = spawnSync(process.execPath, [fileURLToPath(new URL("../integrations/cursor/approval.mjs", import.meta.url))],
       { input: JSON.stringify(tools.cursor.payload), env, timeout: 5000 });
     assert.deepEqual(JSON.parse(shell.stdout), { permission: "ask" }, "never silence: Cursor fails open on it");

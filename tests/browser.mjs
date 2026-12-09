@@ -122,7 +122,11 @@ export async function openBrowser() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
 
+    // Computed styles and layout can lag one frame behind DOM/viewport changes on slower runners (Windows, macOS);
+    // wait for two frames (bounded, since rAF may be throttled) so reads never see the previous state.
+    const settle = 'new Promise(done => { const t = setTimeout(done, 150); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); })); })';
     async function evaluate(expression) {
+      await cdp.send('Runtime.evaluate', { expression: settle, awaitPromise: true });
       const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;

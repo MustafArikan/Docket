@@ -113,8 +113,10 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let counter = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "docket-cursor-test-{}-{}",
+                "docket-cursor-test-{}-{}-{counter}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
