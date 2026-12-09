@@ -1,6 +1,6 @@
 # Docket
 
-Docket, Windows, Linux ve macOS hedefleyen 416 px masaüstü ajan panelidir. Masaüstü görünümü Codex kotasını, son 24 saatin saatlik token kullanımını ve bağlı sağlayıcıların canlı oturumlarını gösterir. Tarayıcı görünümü örnek veri kullanır.
+Docket, Windows, Linux ve macOS hedefleyen 416 px masaüstü ajan panelidir. Masaüstü görünümü makinede kurulu kodlama ajanlarının (Codex, Claude Code, Cursor, Antigravity CLI, OpenCode, Grok CLI) kalan limitlerini, son 24 saatin saatlik token kullanımını, canlı oturumlarını ve bekleyen izin isteklerini gösterir. Tarayıcı görünümü örnek veri kullanır.
 
 Mevcut mockup `ui/` altında korunur. Normal tarayıcı girişinde tanıtım panosu, `?embed=1` ile panel görünür. Masaüstü uygulaması paneli doğrudan açar. Ayrı bir ön yüz derleyicisi veya sunucu kurulumu gerekmez.
 
@@ -56,19 +56,30 @@ Node.js 22+, Rust stable ve Xcode Command Line Tools gerekir. Uygulamayı geliş
 
 ## Sağlayıcı bağlantıları
 
-- **Codex:** Linux ve macOS’ta Docket yerel App Server kontrol soketini otomatik bulur. Sunucunun yüklü ana oturumlarını gösterir ve çalışan oturumların desteklenen izin isteklerine otomatik abone olur. Her izin kendi oturumu altında yanıtlanır. Boşta olan oturumda Compact işlemi kullanılabilir. Sunucunun oturumu bellekten çıkarması gecikirse kapanan oturum kısa süre listede kalabilir.
-- **OpenCode:** OpenCode 2.4.2’de [TUI eklentisi](integrations/opencode/README.md), aynı yerel servisi kullanan her terminalin ekrandaki sohbetini boşta da gösterir. Model adı ve izinler servisten okunur. Adres değişirse `live-providers.json` dosyasındaki `openCodeUrl` alanını güncelle. Fedora’da dosya `~/.config/dev.mustafarikan.docket/` altında bulunur. Güncel adresi `opencode service status` verir.
-- **Claude Code:** `claude agents --json` destekleyen sürümlerde çalışan ve boşta olan açık oturumlar okunur. Buradan izin ve Compact işlemi henüz desteklenmiyor.
-- **Gemini CLI ve Antigravity:** Canlı oturum entegrasyonu henüz yok.
+| Ajan | Oturum | Bağlam | Limit | İzin ver / Reddet | Compact |
+|---|---|---|---|---|---|
+| Codex | App Server soketi | var | 5 saat + haftalık | var | gerçek |
+| OpenCode | yerel servis | yok | Zen free: limit takılması ve açılış saati | var | gerçek |
+| Claude Code | `claude agents --json` | status line | 5 saat + haftalık (status line) | PermissionRequest kancası | komut (tmux/pano) |
+| Cursor | hooks | yok | kaynak yok | shell + MCP kancası | yok |
+| Antigravity CLI | statusLine | var | haftalık (`agy usage`) | PreToolUse kancası | komut (tmux/pano) |
+| Grok CLI | `active_sessions.json` | status line | tek dönem (`grok usage`) | yalnızca Reddet / Devam | komut (tmux/pano) |
 
-## Codex kullanımı
+Kurulum adımları her ajanın kendi klasöründedir: [Claude](integrations/claude/README.md), [Cursor](integrations/cursor/README.md), [Antigravity](integrations/antigravity/README.md), [OpenCode](integrations/opencode/README.md), Grok (`integrations/grok/`).
 
-Codex CLI'ı kur ve kendi istemcisinden hesabına giriş yap. Docket kota için Codex app-server kullanır. Saatlik grafik, Codex oturum kayıtlarındaki token sayaçlarından beslenir. Standart Codex dizini veya `CODEX_HOME` kullanılır. Grafik tüm modelleri veya seçilen modelin kullanımını gösterir. Veri alınamayan saat grafikte ayrı görünür.
+- **Limit verisi uydurulmaz.** Kaynağı olmayan pencere "pencere yok" ya da "limit verisi yok" olarak görünür, sıfır yazılmaz. Sıfırlanma zamanı geçmiş okuma "eski veri" olarak işaretlenir. Son okunan değer `~/.cache/docket/*-limits.json` içinde saklanır, ajan kapalıyken de görünür.
+- **Onay köprüsü:** Kancalar isteği `~/.config/dev.mustafarikan.docket/approvals/` altına yazar (0600) ve Docket'in kararını bekler. Docket kapalıysa, zaman aşımında veya hatada kanca karar vermez ve ajanın kendi onay istemi çıkar; hiçbir şeye kendiliğinden izin verilmez. Ayarlardaki "Onay: sadece riskli" anahtarı okuma gibi zararsız araçları Docket'e sormadan geçirir.
+- **Compact:** Codex ve OpenCode API ile gerçekten compact edilir. Claude, Grok ve Antigravity dışarıdan compact tetiklemeye izin vermez. Oturum tmux içinde çalışıyorsa Docket, ajanın süreç ağacından paneli bulur ve oturum boştayken `/compact` + Enter gönderir; tmux dışında komut panoya kopyalanır. Düğme bağlam %50'yi geçince görünür. Gönderilmemiş taslak yazı varsa `/compact` onun sonuna eklenir.
+- **Cursor:** Docket kapalıyken Cursor her shell ve MCP çağrısında kendi onayını ister, çünkü Cursor'da boş kanca cevabı komutu onaysız çalıştırır.
+
+## Kota ve model kullanımı
+
+Saatlik token grafiği şu kaynakları toplar: Codex oturum kayıtları (`CODEX_HOME`), Claude Code yerel kullanım meta verisi, OpenCode 2.x veritabanı (salt okunur), Grok `usage.json`, Antigravity `transcript.jsonl` ve Cursor stop kancasının yazdığı `cursor-usage.jsonl`. Ham transcript içeriği ve e-posta adresi saklanmaz. Grafik tüm modelleri veya seçilen modeli gösterir; modeller `Sağlayıcı · model adı` biçiminde listelenir. Cursor verisi kanca kurulduktan sonraki turlardan başlar.
 
 ## Davranış
 
 - **Sabitle:** konum/sürükleme ve boyutlandırma kilitlenir; odak başka uygulamaya geçtiğinde panel açık kalır. Yeniden gösterme görünür konum/boyutu değiştirmez. Bu aşamada sabitleme yeniden başlatmada sıfırlanır.
-- **Üstte göster:** Ayarlar içindeki ayrı seçenek, Windows'ta diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. Kontrol Windows'ta sunulur.
+- **Üstte göster:** Windows'ta Ayarlar içindeki seçenek paneli diğer uygulamaların üstünde tutar ve odak kaybında gizlenmeyi engeller. GNOME Wayland'da Docket başlığına sağ tıklayıp pencere menüsünden **Her Zaman Üstte** seçeneğini aç.
 - **Görünüm:** Windows çerçevesi yoktur; üstteki DOCKET alanından sürüklenir. Windows ve Linux'ta varsayılan panel yarı saydamdır. Ayarlar içindeki Opak panel ve Aydınlık tema tercihleri yeniden açılışta korunur.
 - **Kaydırma:** sağ kaydırma çubuğu gizlidir; tekerlek ve klavye ile kaydırma korunur.
 - **Yenileme:** ilk açılışta ve her 60 saniyede Codex verisi okunur. Manuel yenileme düğmesi de aynı okumayı başlatır.
@@ -98,15 +109,8 @@ CI, Windows NSIS ve Ubuntu `.deb` derlemelerini ayrı işletim sistemlerinde tan
 
 ## GitHub
 
-Depo: [MustafArikan/Docket](https://github.com/MustafArikan/Docket) (private). İlk commit `77aa4c3` `main` dalına gönderildi; yerel `main` dalı `origin/main`'i takip ediyor.
-
-```powershell
-cd C:\Users\Mustafa\docket
-git add .
-git commit -m "açıklayıcı mesaj"
-git push
-```
+Depo: [MustafArikan/Docket](https://github.com/MustafArikan/Docket) (private). Çoklu ajan çalışması `wip/multi-agent` dalında.
 
 Not: npm ve crates.io'da `docket` adı başka paketler tarafından kullanılıyor. Uygulama GitHub sürümü olarak dağıtıldığı sürece bu bir engel değil; npm/crates üzerinden paket yayınlanacaksa `docket-app` gibi bir ad seçilmeli.
 
-Git kimliğiniz mevcut global ayardan alınır. `node_modules`, derleme çıktıları, geçici test profilleri ve `artifacts` dışarıda bırakılır. Bu ilk gönderim tanımlı CI işlerini de başlatır; CI sonucu henüz doğrulanmadı.
+Git kimliğiniz mevcut global ayardan alınır. `node_modules`, derleme çıktıları, geçici test profilleri ve `artifacts` dışarıda bırakılır. CI durumu için [DEVLOG](DEVLOG.md) dosyasına bak.

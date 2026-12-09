@@ -122,16 +122,22 @@ export async function openBrowser() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
 
+    // Computed styles and layout can lag one frame behind DOM/viewport changes on slower runners (Windows, macOS);
+    // wait for two frames (bounded, since rAF may be throttled) so reads never see the previous state.
+    const settle = 'new Promise(done => { const t = setTimeout(done, 150); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); done(); })); })';
     async function evaluate(expression) {
+      await cdp.send('Runtime.evaluate', { expression: settle, awaitPromise: true });
       const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     }
     async function load({ width = 416, height = 760, query = '?embed=1' } = {}) {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      // Page.navigate can return before the new document commits; the marker keeps the old page's bars from passing the wait.
+      await evaluate('window.__docketStale = true');
       await cdp.send('Page.navigate', { url: origin + '/index.html' + query });
       for (let i = 0; i < 100; i++) {
-        if (await evaluate('document.querySelectorAll(".bar").length === 24')) {
+        if (await evaluate('!window.__docketStale && document.querySelectorAll(".bar").length === 24').catch(() => false)) {
           await evaluate('document.fonts.ready.then(() => true)');
           return;
         }

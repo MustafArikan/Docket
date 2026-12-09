@@ -2,9 +2,37 @@ const providerNames = {
   codex: "Codex",
   opencode: "OpenCode",
   claude: "Claude",
+  cursor: "Cursor",
   gemini: "Gemini",
-  antigravity: "Antigravity"
+  antigravity: "Antigravity",
+  grok: "Grok"
 };
+
+// These agents compact only from their own prompt; verified: Claude/Grok/agy `/compact`, Cursor 1.6+ `/summarize`.
+const compactCommands = {
+  claude: "/compact",
+  grok: "/compact",
+  antigravity: "/compact",
+  cursor: "/summarize"
+};
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.append(field);
+    field.select();
+    const copied = document.execCommand("copy");
+    field.remove();
+    return copied;
+  }
+}
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -85,10 +113,31 @@ export function bindLiveProviders(desktop, showToast) {
 
     const key = sessionKey(session.provider, session.id);
     const data = {provider: session.provider, id: session.id};
-    if (session.canCompact) {
+    const context = Number.isFinite(session.contextPercent) && session.contextPercent >= 0 && session.contextPercent <= 100
+      ? session.contextPercent : null;
+    const command = compactCommands[session.provider];
+    if (!session.canCompact && command === "/compact" && session.terminalCompact && context !== null && context >= 50) {
+      // Docket types /compact into the agent's tmux pane; Rust re-checks idle state and the pane.
+      const idle = session.message === "Boşta" && !approvals.length;
+      const button = action("Compact et", "btn-small live-compact", () => {
+        if (idle) send("send_compact_to_terminal", data, key, "/compact terminale gönderildi.");
+      });
+      button.disabled = busy.has(key) || !idle;
+      button.title = idle ? "/compact komutunu oturumun tmux paneline gönderir" : "Oturum boşta olunca compact edilebilir";
+      button.setAttribute("aria-label", `${providerNames[session.provider]} oturumunu terminalde compact et`);
+      header.append(button);
+    } else if (!session.canCompact && command && context !== null && context >= 50) {
+      const button = action(`${command} kopyala`, "btn-small live-compact", async () => {
+        showToast(await copyText(command)
+          ? `${command} komutu kopyalandı, terminale yapıştır`
+          : `Kopyalanamadı · ${providerNames[session.provider]} içinde ${command} yaz`);
+      });
+      button.setAttribute("aria-label", `${providerNames[session.provider]} compact komutunu (${command}) kopyala`);
+      header.append(button);
+    } else if (session.canCompact) {
       const button = action("Compact et", "btn-small live-compact", () => send("compact_live_session", data, key, session.provider === "codex" ? "Compact isteği gönderildi." : "Compact tamamlandı."));
       button.disabled = busy.has(key);
-      if (Number.isFinite(session.contextPercent) && session.contextPercent >= 50) {
+      if (context !== null && context >= 50) {
         header.append(button);
       } else {
         const menu = element("details", "live-session-menu", "");
@@ -110,6 +159,12 @@ export function bindLiveProviders(desktop, showToast) {
         row.append(element("p", "live-session-model", session.model));
       }
     }
+    if (!session.placeholder) {
+      const known = context !== null;
+      const line = element("p", "live-session-model live-session-context", known ? `Bağlam %${Math.round(context)}` : "Bağlam bilinmiyor");
+      line.setAttribute("aria-label", known ? `Bağlam kullanımı yüzde ${Math.round(context)}` : "Bağlam kullanımı bilinmiyor");
+      row.append(line);
+    }
     for (const approval of approvals) row.append(approvalCard(approval));
     return row;
   }
@@ -118,7 +173,8 @@ export function bindLiveProviders(desktop, showToast) {
     const key = approvalKey(approval);
     const card = element("div", "live-approval", "");
     const question = approval.reason || approval.command || approval.resource || approval.title;
-    card.append(element("p", "live-approval-question", question));
+    const tool = [providerNames[approval.provider] ?? approval.provider, approval.title].join(" · ");
+    card.append(element("p", "live-approval-tool", tool), element("p", "live-approval-question", question));
 
     const targets = [
       ["Çalışma dizini", approval.cwd],
@@ -138,12 +194,15 @@ export function bindLiveProviders(desktop, showToast) {
     const reply = decision => send("answer_live_approval", {
       provider: approval.provider, id: approval.id, decision
     }, key, "Karar gönderildi.");
-    const accept = action("Bir kez izin ver", "btn-primary", () => reply("accept"));
+    // Deny-only hooks (Grok): "Devam" hands the call back to the agent's own terminal prompt.
+    const denyOnly = approval.canAccept === false;
+    const accept = action(denyOnly ? "Devam" : "Bir kez izin ver", "btn-primary", () => reply("accept"));
     const reject = action("Reddet", "btn-danger", () => reply("decline"));
-    accept.disabled = busy.has(key) || approval.canAccept === false;
+    accept.disabled = busy.has(key);
     reject.disabled = busy.has(key);
     controls.append(accept, reject);
     card.append(controls);
+    if (denyOnly) card.append(element("p", "live-approval-question", "Devam: izin terminalde verilir."));
     return card;
   }
 
@@ -182,7 +241,7 @@ export function bindLiveProviders(desktop, showToast) {
     });
     for (const pending of approvalsBySession.values()) {
       const {provider, sessionId} = pending[0];
-      rows.push(sessionRow({provider, id: sessionId, title: "Oturum bilgisi yok"}, pending));
+      rows.push(sessionRow({provider, id: sessionId, title: "Oturum bilgisi yok", placeholder: true}, pending));
     }
     sessionList.replaceChildren(...rows);
     sessionCount.textContent = sessions.length ? `${sessions.length} aktif` : "";
@@ -212,6 +271,38 @@ export function bindLiveProviders(desktop, showToast) {
     return loading;
   }
 
+  bindApprovalScope();
   window.setInterval(refresh, 5000);
   return refresh;
+
+  // "Onay kapsamı" lives in Docket's native settings so hook scripts read it from docket.alive.
+  async function bindApprovalScope() {
+    const toggle = document.querySelector('[data-setting="approval-scope"]');
+    if (!toggle) return;
+    toggle.disabled = true;
+    let settings;
+    try {
+      settings = await desktop.invoke("get_live_provider_settings");
+    } catch {
+      return;
+    }
+    const apply = () => toggle.setAttribute("aria-pressed", String(settings.approvalScope === "risky"));
+    apply();
+    toggle.disabled = false;
+    toggle.addEventListener("click", async () => {
+      if (toggle.disabled) return;
+      toggle.disabled = true;
+      const next = {...settings, approvalScope: settings.approvalScope === "risky" ? "all" : "risky"};
+      try {
+        await desktop.invoke("set_live_provider_settings", {settings: next});
+        settings = next;
+        apply();
+        showToast(next.approvalScope === "risky" ? "Yalnızca riskli araç çağrıları sorulacak" : "Tüm araç çağrıları sorulacak");
+      } catch (error) {
+        showToast(typeof error === "string" && error.length < 180 ? error : "Onay kapsamı kaydedilemedi.");
+      } finally {
+        toggle.disabled = false;
+      }
+    });
+  }
 }

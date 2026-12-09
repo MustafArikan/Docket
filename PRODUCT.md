@@ -8,9 +8,9 @@ Windows 11 x64 ve Linux masaüstü için Tauri 2 + Rust + mevcut HTML/CSS/JavaSc
 
 Birden fazla kodlama ajanıyla çalışan geliştirici; kalan abonelik kotasını, dolan bağlamları ve karar bekleyen oturumları tek panelde görmek ister.
 
-## Bu teslimin sınırı
+## Kapsam (2026-12-04)
 
-Geliştirme planının yalnızca 1. iş paketi: pencere, sistem tepsisi ve tek örnek davranışı. Ekrandaki ajan verileri ve ajan işlemleri **örnektir**; canlı bağlantı iddiası taşımaz. Sabitleme ve pencere işlemleri masaüstünde gerçektir. Tarayıcıdan açılan tanıtım görünümü demo olarak kalır.
+Masaüstü uygulaması canlı veri okur: kurulu ajanların kalan limitleri, saatlik token kullanımı, canlı oturumlar, bağlam yüzdesi, izin istekleri ve compact. Ajan başına veri adaptörü mimarisi kullanılır; resmi olmayan API kazıma ve kimlik bilgisi saklama yoktur. Bilinmeyen değer tahmin edilmez. Tarayıcıdan açılan tanıtım görünümü örnek veri kullanmaya devam eder. Ajan başına neyin desteklendiği README'deki tabloda.
 
 ## Pencere davranışı
 
@@ -18,7 +18,7 @@ Geliştirme planının yalnızca 1. iş paketi: pencere, sistem tepsisi ve tek �
 - Pencere kapatma isteği (Alt+F4) ve Gizle paneli saklar; yalnız Çıkış uygulamayı sonlandırır.
 - Windows tepsi sol tıklaması paneli açar. Tepsi menüsünde tüm hedeflerde “Widget’ı aç”, “Gizle”, “Çıkış” bulunur.
 - Tepsi görünmezse uygulama başlatıcıdan tekrar açılır; tek örnek eklentisi mevcut pencereyi gösterir.
-- Tercih kalıcılığı, veri sağlayıcıları ve gerçek izin/compact sonraki iş paketleridir.
+- Native pin/topmost/konum kalıcılığı henüz yok.
 
 ## Karar kartları
 

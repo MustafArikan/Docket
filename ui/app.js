@@ -263,10 +263,10 @@ import { bindLiveProviders } from './live.js';
 
   const countFormat = new Intl.NumberFormat("tr-TR");
   const hourFormat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const dayFormat = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const dateTimeFormat = new Intl.DateTimeFormat("tr-TR", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
   });
-  let lastQuota;
   let lastUsage;
 
   function updateSource(result, previous, status, unavailable, partial) {
@@ -278,41 +278,110 @@ import { bindLiveProviders } from './live.js';
     return { data: result.data };
   }
 
-  function renderCodexQuota() {
-    const grid = $("#liveQuota");
-    const windows = [lastQuota?.data.primary, lastQuota?.data.secondary].filter(Boolean);
-    grid.hidden = !windows.length;
-    grid.replaceChildren(...windows.map(window => {
-      const remaining = 100 - window.usedPercent;
-      const duration = window.windowDurationMins;
-      const reset = window.resetsAt == null ? "Sıfırlanma bilinmiyor"
-        : `Sıfırlanma ${dateTimeFormat.format(window.resetsAt * 1000)}`;
-      const cell = document.createElement("article");
-      cell.className = remaining <= 20 ? "quota-cell is-low" : "quota-cell";
-      cell.innerHTML = `
-        <div class="quota-top"><span class="quota-name"></span></div>
-        <div class="quota-value"><strong></strong><span>% kaldı</span></div>
-        <div class="meter" aria-hidden="true"><span></span></div>
-        <div class="quota-foot"></div>`;
-      $(".quota-name", cell).textContent = duration == null ? "Kota penceresi"
-        : duration % 1440 === 0 ? `${duration / 1440} günlük pencere`
-        : duration % 60 === 0 ? `${duration / 60} saatlik pencere`
-        : `${duration} dakikalık pencere`;
-      $(".quota-value strong", cell).textContent = countFormat.format(remaining);
-      $(".meter span", cell).style.width = `${remaining}%`;
-      $(".quota-foot", cell).textContent = reset;
-      return cell;
-    }));
+  const agentNames = { codex: "Codex", claude: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", opencode: "OpenCode", grok: "Grok" };
+  // Why a provider has no numbers; unknown values are never shown as 0.
+  const agentEmpty = {
+    codex: "Limit verisi yok · Codex kotası okunamadı",
+    claude: "Limit verisi yok · statusLine bekleniyor",
+    cursor: "Limit verisi yok · Cursor sunmuyor",
+    antigravity: "Limit verisi yok · agy usage okunamadı",
+    opencode: "Kendi limiti yok · sağlayıcınınkini kullanır",
+    grok: "Limit verisi yok · grok usage okunamadı"
+  };
+  // Grok has one plan-wide window (`period`); its 5-hour/weekly slot is `none`.
+  const windowNames = { fiveHour: ["5s", "5 saatlik"], weekly: ["hafta", "Haftalık"], period: ["dönem", "Dönemlik"], none: ["5s/hafta", "5 saatlik ve haftalık"] };
+  let lastAgents;
+
+  function formatReset(seconds) {
+    const time = seconds * 1000;
+    return Math.abs(time - Date.now()) < 86_400_000 ? hourFormat.format(time) : dayFormat.format(time);
   }
 
-  function renderCodexChart() {
+  function limitCell(agent, key) {
+    const [short, long] = key === "period" && agent.periodName ? [agent.periodName, agent.periodName] : windowNames[key];
+    const window = agent[key];
+    const cell = document.createElement("div");
+    cell.className = "limit-cell";
+    cell.setAttribute("role", "group");
+    cell.innerHTML = `
+      <div class="limit-top"><span class="limit-label"></span><strong></strong></div>
+      <div class="meter" aria-hidden="true"><span></span></div>
+      <div class="limit-foot"></div>`;
+    $(".limit-label", cell).textContent = short;
+    if (!window) {
+      // Antigravity documents only a weekly bucket; elsewhere a missing window means no reading yet.
+      const none = (agent.id === "antigravity" && key === "fiveHour") || key === "none" ? "pencere yok" : "veri yok";
+      cell.classList.add("is-empty");
+      $("strong", cell).textContent = "—";
+      $(".limit-foot", cell).textContent = none;
+      cell.setAttribute("aria-label", `${long} limit: ${none}`);
+      return cell;
+    }
+    const remaining = Math.round(Math.max(0, Math.min(100, 100 - window.usedPercent)));
+    const reset = window.resetsAt == null ? null : formatReset(window.resetsAt);
+    $("strong", cell).textContent = `%${remaining}`;
+    $(".meter span", cell).style.width = `${remaining}%`;
+    if (window.stale) {
+      cell.classList.add("is-stale");
+      $(".limit-foot", cell).textContent = "eski veri";
+      if (reset) $(".limit-foot", cell).title = `${reset} itibarıyla sıfırlandı`;
+      cell.setAttribute("aria-label", `${long} limit: son okumada yüzde ${remaining} kalmıştı; pencere sıfırlandı, güncel değil`);
+    } else {
+      if (remaining <= 20) cell.classList.add("is-low");
+      $(".limit-foot", cell).textContent = reset ?? "sıfırlanma ?";
+      if (reset) $(".limit-foot", cell).title = `Sıfırlanma ${reset}`;
+      cell.setAttribute("aria-label", `${long} limit: yüzde ${remaining} kaldı${reset ? `, sıfırlanma ${reset}` : ""}`);
+    }
+    return cell;
+  }
+
+  // Turkish locative suffix for a clock time, as read aloud ("14:30'da", "09:05'te", "14:00'te").
+  function atSuffix(seconds) {
+    const date = new Date(seconds * 1000);
+    const n = date.getMinutes() || date.getHours() % 12 || 12;
+    return n % 10 ? ["", "de", "de", "te", "te", "te", "da", "de", "de", "da"][n % 10] : { 10: "da", 20: "de", 30: "da", 40: "ta", 50: "de" }[n];
+  }
+
+  // OpenCode Zen free tier publishes no size or window, so only local facts and never a percentage.
+  function freeLimitText(free) {
+    if (free.blockedUntil) return `Ücretsiz limit doldu · ${formatReset(free.blockedUntil)}'${atSuffix(free.blockedUntil)} açılır`;
+    const hit = free.lastHitAt ? ` · son takılma ${dayFormat.format(free.lastHitAt * 1000)}` : "";
+    return `Zen free · limit yayınlanmamış · bugün ${countFormat.format(free.todayRequests)} istek, ${countFormat.format(free.todayTokens)} token${hit}`;
+  }
+
+  function renderAgentLimits(agents) {
+    const list = $("#agentLimits");
+    list.replaceChildren(...agents.filter(agent => agentNames[agent.id]).map(agent => {
+      const row = document.createElement("li");
+      row.className = "limit-row";
+      row.dataset.agent = agent.id;
+      row.innerHTML = `<span class="limit-agent"><svg class="icon" aria-hidden="true"><use></use></svg><span></span></span>`;
+      $("use", row).setAttribute("href", `#i-${agent.id}`);
+      $(".limit-agent span", row).textContent = agentNames[agent.id];
+      if (agent.period) {
+        row.append(limitCell(agent, "period"), limitCell(agent, "none"));
+      } else if (agent.fiveHour || agent.weekly) {
+        row.append(limitCell(agent, "fiveHour"), limitCell(agent, "weekly"));
+      } else {
+        const empty = document.createElement("p");
+        empty.className = "limit-empty";
+        empty.textContent = agent.free ? freeLimitText(agent.free) : agentEmpty[agent.id];
+        empty.classList.toggle("is-blocked", Boolean(agent.free?.blockedUntil));
+        row.append(empty);
+      }
+      return row;
+    }));
+    list.hidden = !list.children.length;
+  }
+
+  function renderUsageChart() {
     hideChartTip();
     const data = lastUsage?.data ?? [];
-    const getModels = ({tokens, models}) => models ?? (tokens == null ? {} : {"": tokens});
+    const getModels = ({models}) => models ?? {};
     const models = [...new Set(data.flatMap(point => Object.keys(getModels(point))))].sort();
     const options = [
       new Option("Tüm modeller", ""),
-      ...models.map(model => new Option(model || "Model bilinmiyor", `model:${model}`))
+      ...models.map(model => new Option(model, `model:${model}`))
     ];
     const selection = chartModel.value;
     if (options.length !== chartModel.options.length ||
@@ -346,7 +415,7 @@ import { bindLiveProviders } from './live.js';
         : [[model, tokens]];
       bar._usageTip = {
         title: `${dateTimeFormat.format(timestamp * 1000)} · ${tokens == null ? "Veri yok" : countFormat.format(tokens) + " token"}`,
-        models: breakdown.map(([name, count]) => `${name || "Model bilinmiyor"} · ${countFormat.format(count)} token`)
+        models: breakdown.map(([name, count]) => `${name} · ${countFormat.format(count)} token`)
       };
       return bar;
     }));
@@ -357,7 +426,7 @@ import { bindLiveProviders } from './live.js';
     }));
   }
 
-  chartModel.addEventListener("change", renderCodexChart);
+  chartModel.addEventListener("change", renderUsageChart);
 
   function setRange(range) {
     if (!chartData[range] || state.range === range) return;
@@ -537,13 +606,24 @@ import { bindLiveProviders } from './live.js';
   updateDecisionCount();
   applyChartState();
   if (desktop) {
-    renderCodexChart();
+    renderUsageChart();
   } else {
     applyCacheState();
   }
   tabs.forEach((tab) => { tab.tabIndex = tab.classList.contains("is-active") ? 0 : -1; });
 
   const refreshProviders = desktop && bindLiveProviders(desktop, showToast);
+  if (!desktop) {
+    const now = Math.floor(Date.now() / 1000);
+    renderAgentLimits([
+      { id: "codex", fiveHour: { usedPercent: 38, resetsAt: now + 8040 }, weekly: { usedPercent: 16, resetsAt: now + 345600 } },
+      { id: "claude", fiveHour: { usedPercent: 86, resetsAt: now + 3720 }, weekly: { usedPercent: 43, resetsAt: now + 194400 } },
+      { id: "cursor" },
+      { id: "antigravity", weekly: { usedPercent: 26, resetsAt: now - 1800, stale: true } },
+      { id: "grok", period: { usedPercent: 11, resetsAt: now + 1_296_000 } },
+      { id: "opencode" }
+    ]);
+  }
 
   // Top bar
   let refreshing = false;
@@ -558,14 +638,15 @@ import { bindLiveProviders } from './live.js';
           desktop.invoke("get_codex_usage").catch(() => null),
           refreshProviders()
         ]);
-        lastQuota = updateSource(snapshot?.quota, lastQuota, $("#quotaStatus"),
-          "Codex kotası alınamadı.", "Kota kısmen okunabildi.");
+        if (Array.isArray(snapshot?.agents)) lastAgents = snapshot.agents;
+        $("#quotaStatus").textContent = !snapshot ? "Limitler alınamadı · son bilinen değerler gösteriliyor."
+          : lastAgents.length ? "" : "Bu makinede kodlama ajanı bulunamadı.";
         lastUsage = updateSource(snapshot?.usage, lastUsage, $("#usageStatus"),
-          "Saatlik kullanım kaydı alınamadı.", "Bazı saatlerin kullanım kaydı yok.");
-        renderCodexQuota();
-        renderCodexChart();
+          "Saatlik kullanım kaydı alınamadı.", "Bazı kullanım kayıtları doğrulanamadı.");
+        renderAgentLimits(lastAgents ?? []);
+        renderUsageChart();
         if (notify) showToast(snapshot?.quota?.data || snapshot?.usage?.data
-          ? "Codex verisi güncellendi" : "Codex verisi alınamadı");
+          ? "Kullanım verisi güncellendi" : "Kullanım verisi alınamadı");
       } else {
         await new Promise(resolve => window.setTimeout(resolve, 550));
         if (notify) showToast("Örnek görünüm yenilendi · canlı kaynak bağlı değil");
@@ -625,14 +706,6 @@ import { bindLiveProviders } from './live.js';
     button.addEventListener("click", () => {
       showToast("Codex köprüsü bağlı değil · önce Codex adapter'ını bağla");
     });
-  });
-
-  $('[data-action="connect-claude"]').addEventListener("click", () => {
-    showToast("Claude bağlantı akışı bu mockup'ın kapsamı dışında");
-  });
-
-  $('[data-action="connect-gemini"]').addEventListener("click", () => {
-    showToast("Gemini bağlantı akışı bu mockup'ın kapsamı dışında");
   });
 
   // Chart controls

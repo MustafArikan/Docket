@@ -72,6 +72,30 @@ pub fn show_widget(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+pub fn bind_window_menu(app: &AppHandle) -> tauri::Result<()> {
+    use webkit2gtk::{HitTestResultExt, WebViewExt};
+
+    let window = app
+        .get_webview_window("main")
+        .ok_or(tauri::Error::WebviewNotFound)?;
+    window.with_webview(|webview| {
+        webview.inner().connect_context_menu(|_, _, event, hit| {
+            if !event.triggers_context_menu()
+                || hit.context_is_editable()
+                || hit.context_is_selection()
+                || hit.context_is_link()
+            {
+                return false;
+            }
+            // Wayland needs the original button event to open the compositor menu.
+            event.window().is_some_and(|window| {
+                window.toplevel().show_window_menu(&mut event.clone())
+            })
+        });
+    })
+}
+
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Widget’ı aç", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Gizle", true, None::<&str>)?;
