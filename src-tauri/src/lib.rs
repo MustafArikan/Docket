@@ -45,7 +45,10 @@ pub fn run() {
             if linux_wayland {
                 widget::report(widget::bind_window_menu(app.handle()));
             }
-            widget::show_widget(app.handle())?;
+            // Autostart passes --hidden: approvals and limits work, the panel stays closed until opened.
+            if !std::env::args().any(|arg| arg == "--hidden") {
+                widget::show_widget(app.handle())?;
+            }
             Ok(())
         })
         .on_window_event(move |window, event| match event {
