@@ -54,7 +54,7 @@ If the AppImage cannot start because of FUSE, run it with `--appimage-extract-an
 
 ### Platform status
 
-Docket is used day to day on Fedora with the `.rpm`. CI builds every package and runs the tests on Ubuntu, Windows and macOS, but the current version has had little hands-on testing there. Bug reports are welcome.
+Docket is used day to day on Fedora with the `.rpm`. CI runs the tests on Ubuntu, Windows and macOS, then installs the `.deb`, the Windows installer and the `.dmg` and checks that the panel starts. Beyond that, the current version has had little hands-on testing there. Bug reports are welcome.
 
 ### Start at login
 
