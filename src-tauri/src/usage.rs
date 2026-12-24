@@ -132,7 +132,7 @@ pub async fn get_codex_usage() -> CodexUsage {
     .await
     .unwrap_or_default();
     let now = Utc::now().timestamp();
-    CodexUsage {
+    let usage = CodexUsage {
         agents: agents
             .into_iter()
             .map(|id| match id {
@@ -145,7 +145,12 @@ pub async fn get_codex_usage() -> CodexUsage {
             .collect(),
         quota,
         usage: history.await.unwrap_or_else(|_| Source::unavailable()),
+    };
+    // Same numbers the panel shows, for other local readers (the masa desk screen). Best effort.
+    if let (Some(dir), Ok(bytes)) = (dirs::cache_dir(), serde_json::to_vec(&usage)) {
+        let _ = write_atomic(&dir.join("docket/usage.json"), &bytes);
     }
+    usage
 }
 
 fn on_path(names: &[&str]) -> bool {
