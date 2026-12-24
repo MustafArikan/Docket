@@ -10,7 +10,7 @@ use tauri::{
 
 pub fn report(result: tauri::Result<()>) {
     if let Err(error) = result {
-        eprintln!("Docket pencere işlemi başarısız: {error}");
+        eprintln!("Docket window action failed: {error}");
     }
 }
 
@@ -97,12 +97,12 @@ pub fn bind_window_menu(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Widget’ı aç", true, None::<&str>)?;
-    let hide = MenuItem::with_id(app, "hide", "Gizle", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Docket", true, None::<&str>)?;
+    let hide = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &hide, &quit])?;
     let mut tray = TrayIconBuilder::with_id("docket-tray")
-        .tooltip("Docket · örnek görünüm")
+        .tooltip("Docket")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => report(show_widget(app)),
@@ -179,7 +179,7 @@ pub fn set_always_on_top(
     state: State<'_, WidgetState>,
 ) -> Result<bool, String> {
     if !cfg!(target_os = "windows") {
-        return Err("Bu platformda üstte gösterme henüz doğrulanmadı.".into());
+        return Err("Always on top is not verified on this platform yet.".into());
     }
     let previous = state.is_always_on_top();
     state.set_always_on_top(enabled);

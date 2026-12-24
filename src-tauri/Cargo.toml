@@ -3,6 +3,8 @@ name = "docket"
 version = "0.1.0"
 description = "Docket — desktop control panel for coding agents"
 authors = ["Mustafa Arıkan"]
+license = "MIT"
+repository = "https://github.com/MustafArikan/Docket"
 edition = "2021"
 rust-version = "1.77.2"
 

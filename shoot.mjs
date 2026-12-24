@@ -31,10 +31,10 @@ try {
   for (const [name, palette, light] of [
     ['palette-amber', 'amber', false],
     ['palette-signal', 'signal', false],
-    ['palette-yosun', 'moss', false],
+    ['palette-moss', 'moss', false],
     ['palette-amber-light', 'amber', true],
     ['palette-signal-light', 'signal', true],
-    ['palette-yosun-light', 'moss', true]
+    ['palette-moss-light', 'moss', true]
   ]) {
     await browser.load({ width: 416, height: 760 });
     await browser.evaluate(`(() => {

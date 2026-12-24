@@ -69,7 +69,7 @@ export async function openBrowser() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   ];
   const executable = candidates.find(candidate => candidate && existsSync(candidate));
-  if (!executable) throw new Error('Chrome/Chromium bulunamadı. CHROME_PATH değişkenine tarayıcı yolunu yazın.');
+  if (!executable) throw new Error('Chrome/Chromium not found. Set CHROME_PATH to the browser executable.');
 
   const profile = await mkdtemp(path.join(tmpdir(), 'docket-browser-'));
   const files = { '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/app.js': 'app.js', '/boot.js': 'boot.js', '/desktop.js': 'desktop.js', '/live.js': 'live.js' };
@@ -116,7 +116,7 @@ export async function openBrowser() {
     chrome.on('error', () => cdp.close());
     const { targetInfos } = await cdp.send('Target.getTargets');
     const page = targetInfos.find(target => target.type === 'page');
-    if (!page) throw new Error('Tarayıcı sayfası bulunamadı.');
+    if (!page) throw new Error('Browser page not found.');
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: page.targetId, flatten: true });
     cdp.sessionId = sessionId;
     await cdp.send('Page.enable');
@@ -143,7 +143,7 @@ export async function openBrowser() {
         }
         await sleep(50);
       }
-      throw new Error('Arayüz ilk çizimi tamamlanamadı.');
+      throw new Error('The UI did not finish its first paint.');
     }
     return { cdp, evaluate, load, close, origin };
   } catch (error) {

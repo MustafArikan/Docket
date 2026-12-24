@@ -28,7 +28,7 @@ pub(super) fn read_sessions() -> Result<Vec<Session>, String> {
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| dirs::home_dir().map(|home| home.join(".grok")))
-        .ok_or_else(|| "Grok klasörü bulunamadı.".to_owned())?;
+        .ok_or_else(|| "Grok directory not found.".to_owned())?;
     let presence = dirs::config_dir().map(|dir| dir.join("dev.mustafarikan.docket/grok-presence"));
     read_from(&home, presence.as_deref(), pid_alive)
 }
@@ -39,14 +39,14 @@ fn read_from(
     alive: impl Fn(u32, Option<u64>) -> bool,
 ) -> Result<Vec<Session>, String> {
     if !home.is_dir() {
-        return Err("Grok kurulu değil.".into());
+        return Err("Grok is not installed.".into());
     }
     // Grok removes a session from this list when it closes; no file means no open session.
     let Some(bytes) = read_small(&home.join("active_sessions.json")) else {
         return Ok(Vec::new());
     };
     let active: Vec<Active> =
-        serde_json::from_slice(&bytes).map_err(|_| "Grok oturum listesi okunamadı.".to_owned())?;
+        serde_json::from_slice(&bytes).map_err(|_| "Could not read the Grok session list.".to_owned())?;
     Ok(active
         .into_iter()
         .filter(|row| valid_id(&row.session_id) && alive(row.pid, row.pid_start))
@@ -78,7 +78,7 @@ fn session(home: &Path, presence: Option<&Path>, row: Active) -> Option<Session>
     Some(Session {
         id: row.session_id,
         provider: "grok",
-        title: meta["title"].as_str().and_then(label).unwrap_or_else(|| "Grok oturumu".into()),
+        title: meta["title"].as_str().and_then(label).unwrap_or_else(|| "Grok session".into()),
         project: row
             .cwd
             .as_deref()
@@ -92,8 +92,8 @@ fn session(home: &Path, presence: Option<&Path>, row: Active) -> Option<Session>
             .filter(|percent| (0.0..=100.0).contains(percent)),
         // The status line runs at each turn start and end; `working` is whether a turn was in flight.
         message: match report["working"].as_bool() {
-            Some(true) => Some("Çalışıyor"),
-            Some(false) => Some("Boşta"),
+            Some(true) => Some("Working"),
+            Some(false) => Some("Idle"),
             None => None,
         },
         pid: Some(row.pid),
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(session.model.as_deref(), Some("grok-4.7"));
         assert_eq!(session.updated_at, 1796389835);
         assert_eq!(session.context_percent, Some(12.0));
-        assert_eq!(session.message, Some("Çalışıyor"));
+        assert_eq!(session.message, Some("Working"));
         assert!(!session.can_compact);
     }
 
@@ -203,7 +203,7 @@ mod tests {
         assert!(read_from(&home.0, None, |_, _| true).unwrap().is_empty());
         home.write("active_sessions.json", r#"[{"session_id":"bare","pid":1,"pid_start":null,"cwd":null,"opened_at":null}]"#);
         let sessions = read_from(&home.0, None, |_, _| true).unwrap();
-        assert_eq!(sessions[0].title, "Grok oturumu");
+        assert_eq!(sessions[0].title, "Grok session");
         assert!(sessions[0].model.is_none() && sessions[0].context_percent.is_none() && sessions[0].message.is_none());
         home.write("active_sessions.json", "{broken");
         assert!(read_from(&home.0, None, |_, _| true).is_err());

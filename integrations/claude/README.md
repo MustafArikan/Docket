@@ -21,14 +21,14 @@ Merge this into `~/.claude/settings.json`, replacing the path:
 }
 ```
 
-The command replaces Claude Code's custom status line, so it also prints a short line, for example `Opus · bağlam %8 · 5s %77 kaldı · hafta %59 kaldı`. If you already use a custom `statusLine`, it is replaced; combine the two yourself if you want both.
+The command replaces Claude Code's custom status line, so it also prints a short line, for example `Opus · context 8% · 5h 77% left · week 59% left`. If you already use a custom `statusLine`, it is replaced; combine the two yourself if you want both.
 
 ## Data and limits
 
 - File: `~/.cache/docket/claude-limits.json` (`$XDG_CACHE_HOME/docket` if set; `~/Library/Caches/docket` on macOS; `%LOCALAPPDATA%\docket` on Windows). Contents: `observed_at`, `five_hour` and `seven_day` with `used_percentage` and `resets_at`. Written atomically with user-only permissions.
-- Session context: `dev.mustafarikan.docket/claude-presence/<session_id>.json` under the config directory (`$XDG_CONFIG_HOME` or `~/.config`), holding only `session_id`, `context_window.used_percentage` and the time. Docket shows it as "Bağlam %N" on the matching session row.
+- Session context: `dev.mustafarikan.docket/claude-presence/<session_id>.json` under the config directory (`$XDG_CONFIG_HOME` or `~/.config`), holding only `session_id`, `context_window.used_percentage` and the time. Docket shows it as "Context N%" on the matching session row.
 - `rate_limits` appears only after the first API response in a session and only for subscribers. Without it the reporter leaves the last file in place. API-key users get no limit data, and Docket says so.
-- The numbers update only when Claude Code refreshes its status line. Docket shows a window whose `resets_at` has passed as stale ("eski"), not as current.
+- The numbers update only when Claude Code refreshes its status line. Docket shows a window whose `resets_at` has passed as stale, not as current.
 
 ## Remove
 
@@ -36,9 +36,9 @@ Delete the `statusLine` block from `~/.claude/settings.json` and remove `claude-
 
 Reference: [Claude Code status line documentation](https://code.claude.com/docs/en/statusline).
 
-# Approvals in Docket ("İzin ver" / "Reddet")
+# Approvals in Docket ("Allow" / "Decline")
 
-`permission.mjs` is a `PermissionRequest` hook. When Claude Code is about to ask for permission, it writes a request (tool name, a short redacted summary such as the command or file path, cwd, session id) to `~/.config/dev.mustafarikan.docket/approvals/<id>.json` (mode 0600) and waits for Docket's answer. The card shows up under the Claude session, which reads "Onay bekliyor".
+`permission.mjs` is a `PermissionRequest` hook. When Claude Code is about to ask for permission, it writes a request (tool name, a short redacted summary such as the command or file path, cwd, session id) to `~/.config/dev.mustafarikan.docket/approvals/<id>.json` (mode 0600) and waits for Docket's answer. The card shows up under the Claude session, which reads "Waiting for approval".
 
 It never allows on its own. It prints nothing, so Claude Code shows its own prompt, when:
 

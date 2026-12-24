@@ -34,11 +34,11 @@ struct Presence {
 pub(super) fn read_sessions() -> Result<Vec<Session>, String> {
     let directory = presence_directory()?;
     if !directory.is_dir() {
-        return Err("Antigravity henüz oturum bildirmedi. statusLine bağlantısını kontrol et.".into());
+        return Err("Antigravity has not reported a session yet. Check the statusLine setup.".into());
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "Sistem saati okunamadı.".to_owned())?
+        .map_err(|_| "Could not read the system clock.".to_owned())?
         .as_millis();
     read_reports(&directory, now)
 }
@@ -46,11 +46,11 @@ pub(super) fn read_sessions() -> Result<Vec<Session>, String> {
 fn presence_directory() -> Result<PathBuf, String> {
     dirs::config_dir()
         .map(|directory| directory.join("dev.mustafarikan.docket/antigravity-presence"))
-        .ok_or_else(|| "Docket durum klasörü bulunamadı.".to_owned())
+        .ok_or_else(|| "Docket state directory not found.".to_owned())
 }
 
 fn read_reports(directory: &Path, now: u128) -> Result<Vec<Session>, String> {
-    let entries = fs::read_dir(directory).map_err(|_| "Antigravity oturum verileri okunamadı.".to_owned())?;
+    let entries = fs::read_dir(directory).map_err(|_| "Could not read Antigravity session data.".to_owned())?;
     let mut paths = BinaryHeap::new();
     for entry in entries.flatten() {
         let Some((path, modified)) = (|| {
@@ -96,19 +96,19 @@ fn read_report(path: &Path, now: u128) -> Option<Session> {
     {
         return None;
     }
-    let title = clean(report.title, 160).unwrap_or_else(|| "Antigravity oturumu".into());
+    let title = clean(report.title, 160).unwrap_or_else(|| "Antigravity session".into());
     let context_percent = report
         .context_percent
         .filter(|percent| percent.is_finite() && (0.0..=100.0).contains(percent));
     let message = if report.pending_confirmation {
-        Some("Onay isteği · yalnızca görüntüleme")
+        Some("Approval request · view only")
     } else {
         match report.state.as_str() {
-            "idle" => Some("Boşta"),
-            "working" | "tool_use" => Some("Çalışıyor"),
-            "reviewing" => Some("İnceliyor"),
-            "authenticating" => Some("Oturum açılıyor"),
-            "initializing" => Some("Başlatılıyor"),
+            "idle" => Some("Idle"),
+            "working" | "tool_use" => Some("Working"),
+            "reviewing" => Some("Reviewing"),
+            "authenticating" => Some("Signing in"),
+            "initializing" => Some("Starting"),
             "error" => Some("Hata"),
             _ => None,
         }
@@ -176,7 +176,7 @@ mod tests {
         let sessions = read_reports(&directory, now).unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, "antigravity:session-1");
-        assert_eq!(sessions[0].message, Some("Onay isteği · yalnızca görüntüleme"));
+        assert_eq!(sessions[0].message, Some("Approval request · view only"));
         assert_eq!(sessions[0].context_percent, Some(37.5));
         assert!(!sessions[0].can_compact);
         assert_eq!(sessions[0].pid, None, "no pid reported");

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Grok PreToolUse hook (~/.grok/hooks/docket.json). A Grok hook can block but not approve ("allow"
-// only means "not blocked"), so Docket's "Reddet" denies and everything else, its "Devam" included,
+// only means "not blocked"), so Docket's "Decline" denies and everything else, its "Continue" included,
 // prints {"decision":"defer"}: Grok's normal permission flow, as if no hook had answered.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -36,7 +36,7 @@ export async function decide(payload, options) {
     summary: inputSummary(payload.toolInput),
     risky: isRisky(tool),
   }, { waitMs: WAIT_MS, ...options });
-  return behavior === "deny" ? { decision: "deny", reason: "Docket'ten reddedildi." } : DEFER;
+  return behavior === "deny" ? { decision: "deny", reason: "Declined in Docket." } : DEFER;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

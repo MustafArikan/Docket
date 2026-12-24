@@ -44,14 +44,14 @@ export function reportContext(payload, directory = path.join(configDir(), "dev.m
 }
 
 export function statusText(payload, { fiveHour, sevenDay }) {
-  const remaining = window => `%${Math.round(100 - window.used_percentage)} kaldı`;
+  const remaining = window => `${Math.round(100 - window.used_percentage)}% left`;
   const model = payload?.model?.display_name || payload?.model?.id;
   const context = payload?.context_window?.used_percentage;
   return [
     typeof model === "string" ? model.replace(/\p{Cc}/gu, "").slice(0, 40) : null,
-    Number.isFinite(context) ? `bağlam %${Math.round(context)}` : null,
-    fiveHour ? `5s ${remaining(fiveHour)}` : null,
-    sevenDay ? `hafta ${remaining(sevenDay)}` : null,
+    Number.isFinite(context) ? `context ${Math.round(context)}%` : null,
+    fiveHour ? `5h ${remaining(fiveHour)}` : null,
+    sevenDay ? `week ${remaining(sevenDay)}` : null,
   ].filter(Boolean).join(" · ") || "Claude Code";
 }
 

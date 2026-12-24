@@ -29,7 +29,7 @@ Start or resume an Antigravity CLI session. On the next status change, Docket cr
 
 ## Data and limits
 
-The reporter writes one small JSON file per conversation under the Docket app config directory (`dev.mustafarikan.docket/antigravity-presence`). It keeps only the session ID, title, project basename, model label, agent state, context-window used percentage, the pending-confirmation boolean, and the time reported. It also records the parent `agy` process ID and its start time so Docket can find the session's tmux pane: when agy runs inside tmux and is idle, Docket's "Compact et" types `/compact` and Enter into that pane; otherwise it copies `/compact`. It does not save transcript paths, email addresses, token counts, prompts, credentials, or approval details. Files are written with user-only permissions and atomically replaced.
+The reporter writes one small JSON file per conversation under the Docket app config directory (`dev.mustafarikan.docket/antigravity-presence`). It keeps only the session ID, title, project basename, model label, agent state, context-window used percentage, the pending-confirmation boolean, and the time reported. It also records the parent `agy` process ID and its start time so Docket can find the session's tmux pane: when agy runs inside tmux and is idle, Docket's "Compact" types `/compact` and Enter into that pane; otherwise it copies `/compact`. It does not save transcript paths, email addresses, token counts, prompts, credentials, or approval details. Files are written with user-only permissions and atomically replaced.
 
 Docket shows the pending-confirmation flag as read-only status. It cannot approve or reject that request or infer exact billed token use from this callback. Google documents the callback as running when agent state changes, not as a periodic heartbeat; Docket therefore treats reports older than 15 minutes as stale. A long-idle open CLI may disappear until its next state change.
 
@@ -39,7 +39,7 @@ If the payload's `quota` object has the documented `gemini-weekly` bucket with `
 
 ## Approvals in Docket (optional)
 
-`approval.mjs` is a `PreToolUse` hook that shows agy tool calls in Docket's "İzin ver / Reddet" card. Create or merge `~/.gemini/config/hooks.json`:
+`approval.mjs` is a `PreToolUse` hook that shows agy tool calls in Docket's "Allow / Decline" card. Create or merge `~/.gemini/config/hooks.json`:
 
 ```json
 {
@@ -51,7 +51,7 @@ If the payload's `quota` object has the documented `gemini-weekly` bucket with `
 }
 ```
 
-It waits at most 20 s. Without a Docket answer (Docket closed, timeout, error, or a safe tool while "Onay: sadece riskli" is on) it prints `{"decision":"ask"}`, which leaves the call to agy's own approval rules. Remove the `docket-approval` key to uninstall.
+It waits at most 20 s. Without a Docket answer (Docket closed, timeout, error, or a safe tool while "Approvals: risky only" is on) it prints `{"decision":"ask"}`, which leaves the call to agy's own approval rules. Remove the `docket-approval` key to uninstall.
 
 ## Remove
 

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="tr" data-palette="signal">
+<html lang="en" data-palette="signal">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Docket — ajan kontrol paneli</title>
+  <title>Docket — agent control panel</title>
   <script src="boot.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -66,21 +66,21 @@
   </svg>
 
   <main class="board">
-    <aside class="board-note" aria-label="Mockup notları">
-      <div class="board-kicker">DOCKET / MOCKUP 01</div>
-      <h1>Tray popover</h1>
-      <p class="board-lead">Kota, token, oturum ve bekleyen kararlar tek yüzeyde. Gerçek boyut 416&nbsp;px.</p>
+    <aside class="board-note" aria-label="Demo notes">
+      <div class="board-kicker">DOCKET / DEMO</div>
+      <h1>Agent panel</h1>
+      <p class="board-lead">Limits, tokens, sessions and pending decisions in one place. Actual size, 416&nbsp;px.</p>
       <ol class="board-list">
-        <li><span>01</span> Kalan abonelik hakkı</li>
-        <li><span>02</span> Token hareketi</li>
-        <li><span>03</span> Ajan ve oturum ağacı</li>
-        <li><span>04</span> Oturum altında kararlar</li>
+        <li><span>01</span> Remaining plan limits</li>
+        <li><span>02</span> Token activity</li>
+        <li><span>03</span> Agents and sessions</li>
+        <li><span>04</span> Pending decisions</li>
       </ol>
-      <p class="board-foot">Temsili veri · adapter durumu arayüzde açıkça işaretli.</p>
+      <p class="board-foot">Sample data · agent actions are simulated.</p>
     </aside>
 
     <div class="widget-shell">
-      <section class="widget" id="widget" aria-label="Docket ajan kontrol paneli">
+      <section class="widget" id="widget" aria-label="Docket agent control panel">
         <header class="topbar" data-tauri-drag-region>
           <div class="brand" data-tauri-drag-region>
             <span class="brand-mark" aria-hidden="true">
@@ -92,60 +92,60 @@
             </span>
             <span class="brand-copy">
               <span class="brand-name">DOCKET</span>
-              <span class="brand-sub">ajan kontrol paneli</span>
+              <span class="brand-sub">agent control panel</span>
             </span>
           </div>
           <div class="topbar-tools">
-            <span class="mock-chip" data-demo-only>temsili</span>
-            <time class="clock" data-clock datetime="2026-11-14T12:58">14 Kas · 12:58</time>
-            <button class="icon-btn" type="button" data-action="refresh" aria-label="Verileri yenile" title="Yenile">
+            <span class="mock-chip" data-demo-only>demo</span>
+            <time class="clock" data-clock datetime="2026-11-14T12:58">14 Nov · 12:58</time>
+            <button class="icon-btn" type="button" data-action="refresh" aria-label="Refresh data" title="Refresh">
               <svg class="icon"><use href="#i-refresh"></use></svg>
             </button>
-            <button class="icon-btn" type="button" data-action="pin" aria-label="Paneli sabitle" aria-pressed="false" title="Sabitle">
+            <button class="icon-btn" type="button" data-action="pin" aria-label="Pin panel" aria-pressed="false" title="Pin">
               <svg class="icon"><use href="#i-pin"></use></svg>
             </button>
-            <button class="icon-btn" type="button" data-action="settings" aria-label="Ayarlar" aria-expanded="false" aria-controls="settingsPopover" title="Ayarlar">
+            <button class="icon-btn" type="button" data-action="settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsPopover" title="Settings">
               <svg class="icon"><use href="#i-settings"></use></svg>
             </button>
           </div>
         </header>
 
-        <p class="demo-notice" data-demo-only>Örnek veri · ajan işlemleri simülasyondur.</p>
+        <p class="demo-notice" data-demo-only>Sample data · agent actions are simulated.</p>
 
         <section class="quota" aria-labelledby="limitsHeading">
           <div class="section-bar">
-            <h2 class="section-title" id="limitsHeading">Kalan limit</h2>
-            <span class="section-meta">kalan · sıfırlanma</span>
+            <h2 class="section-title" id="limitsHeading">Remaining limits</h2>
+            <span class="section-meta">left · resets</span>
           </div>
           <ul class="limit-list" id="agentLimits" aria-labelledby="limitsHeading"></ul>
-          <p class="source-status" id="quotaStatus" role="status" data-desktop-only hidden>Limitler okunuyor…</p>
+          <p class="source-status" id="quotaStatus" role="status" data-desktop-only hidden>Reading limits…</p>
         </section>
 
         <section class="chart-section" id="chartSection" aria-labelledby="chartHeading">
           <div class="section-bar chart-bar">
             <button class="chart-toggle" type="button" id="chartToggle" aria-expanded="true" aria-controls="chartBody">
-              <h2 class="section-title" id="chartHeading">Token hareketi</h2>
+              <h2 class="section-title" id="chartHeading">Token activity</h2>
               <svg class="icon chevron"><use href="#i-chevron"></use></svg>
             </button>
-            <select id="chartModel" aria-label="Token modeli" data-desktop-only hidden>
-              <option value="">Tüm modeller</option>
+            <select id="chartModel" aria-label="Token model" data-desktop-only hidden>
+              <option value="">All models</option>
             </select>
-            <div class="tabs" role="tablist" aria-label="Zaman aralığı" data-demo-only>
-              <button class="tab is-active" type="button" role="tab" aria-selected="true" data-range="24h">24s</button>
-              <button class="tab" type="button" role="tab" aria-selected="false" data-range="7g">7g</button>
-              <button class="tab" type="button" role="tab" aria-selected="false" data-range="30g">30g</button>
+            <div class="tabs" role="tablist" aria-label="Time range" data-demo-only>
+              <button class="tab is-active" type="button" role="tab" aria-selected="true" data-range="24h">24h</button>
+              <button class="tab" type="button" role="tab" aria-selected="false" data-range="7d">7d</button>
+              <button class="tab" type="button" role="tab" aria-selected="false" data-range="30d">30d</button>
             </div>
           </div>
           <div class="chart-body" id="chartBody">
-            <p class="source-status" id="usageStatus" role="status" data-desktop-only hidden>Kullanım okunuyor…</p>
+            <p class="source-status" id="usageStatus" role="status" data-desktop-only hidden>Reading usage…</p>
             <div class="chart-kpi">
-              <div class="kpi-main"><strong id="chartTotal">12,4M</strong><span id="chartTotalLabel">token · son 24s</span></div>
+              <div class="kpi-main"><strong id="chartTotal">12.4M</strong><span id="chartTotalLabel">tokens · last 24h</span></div>
               <div class="kpi-delta" id="chartDelta" data-demo-only>
-                <svg class="icon"><use href="#i-arrow-up"></use></svg><span>%18</span><span class="delta-note">düne göre</span>
+                <svg class="icon"><use href="#i-arrow-up"></use></svg><span>18%</span><span class="delta-note">vs yesterday</span>
               </div>
             </div>
             <div class="chart-wrap" id="chartWrap">
-              <div class="chart" id="chart" data-range="24h" role="img" aria-label="Son 24 saatte token kullanımı"></div>
+              <div class="chart" id="chart" data-range="24h" role="img" aria-label="Token usage in the last 24 hours"></div>
               <div class="chart-axis" id="chartAxis" aria-hidden="true">
                 <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
               </div>
@@ -166,16 +166,16 @@
 
         <section class="sessions" aria-labelledby="liveSessionsHeading" data-desktop-only hidden>
           <div class="section-bar">
-            <h2 class="section-title" id="liveSessionsHeading">Aktif oturumlar</h2>
+            <h2 class="section-title" id="liveSessionsHeading">Active sessions</h2>
             <span class="section-meta" id="liveSessionCount"></span>
           </div>
-          <p class="source-status" id="liveSessionStatus" role="status">Bağlantılar kontrol ediliyor…</p>
+          <p class="source-status" id="liveSessionStatus" role="status">Checking connections…</p>
           <ul class="session-groups" id="liveSessionList"></ul>
         </section>
         <section class="sessions" aria-labelledby="sessionsHeading" data-demo-only>
           <div class="section-bar">
-            <h2 class="section-title" id="sessionsHeading">Oturumlar</h2>
-            <span class="section-meta" id="sessionMeta">4 açık · 2 karar</span>
+            <h2 class="section-title" id="sessionsHeading">Sessions</h2>
+            <span class="section-meta" id="sessionMeta">4 open · 2 decisions</span>
           </div>
 
           <div class="session-groups">
@@ -186,36 +186,36 @@
                   <h3 id="codexHeading">Codex</h3>
                   <span class="agent-count">2</span>
                 </div>
-                <span class="agent-total">bugün 2,1M</span>
+                <span class="agent-total">today 2.1M</span>
               </header>
 
-              <article class="session" data-session="codex-1" data-agent="Codex" data-name="Chat 1" data-state="bekliyor">
+              <article class="session" data-session="codex-1" data-agent="Codex" data-name="Chat 1" data-state="waiting">
                 <div class="session-copy">
-                  <div class="session-title">Chat 1 <span class="session-flag">1 onay</span></div>
-                  <div class="session-sub">gpt-6.1-sol <span class="dot-sep">·</span> <span class="state state-warn">bekliyor</span></div>
+                  <div class="session-title">Chat 1 <span class="session-flag">1 approval</span></div>
+                  <div class="session-sub">gpt-6.1-sol <span class="dot-sep">·</span> <span class="state state-warn">waiting</span></div>
                 </div>
                 <div class="session-tools">
-                  <div class="ctx" aria-label="Bağlam yüzde 42 dolu">
+                  <div class="ctx" aria-label="Context 42 percent full">
                     <span class="ctx-bar" aria-hidden="true"><i style="width:42%"></i></span>
                     <span class="ctx-num">42%</span>
                   </div>
-                  <button class="row-menu-btn" type="button" data-menu-session="codex-1" aria-label="Chat 1 aksiyonları" aria-haspopup="menu">
+                  <button class="row-menu-btn" type="button" data-menu-session="codex-1" aria-label="Actions for Chat 1" aria-haspopup="menu">
                     <svg class="icon"><use href="#i-more"></use></svg>
                   </button>
                 </div>
               </article>
 
-              <article class="session" data-session="codex-2" data-agent="Codex" data-name="Chat 2" data-state="çalışıyor">
+              <article class="session" data-session="codex-2" data-agent="Codex" data-name="Chat 2" data-state="working">
                 <div class="session-copy">
                   <div class="session-title">Chat 2</div>
-                  <div class="session-sub">gpt-6.1-sol <span class="dot-sep">·</span> <span class="state state-live">çalışıyor</span></div>
+                  <div class="session-sub">gpt-6.1-sol <span class="dot-sep">·</span> <span class="state state-live">working</span></div>
                 </div>
                 <div class="session-tools">
-                  <div class="ctx" aria-label="Bağlam yüzde 68 dolu">
+                  <div class="ctx" aria-label="Context 68 percent full">
                     <span class="ctx-bar" aria-hidden="true"><i class="is-mid" style="width:68%"></i></span>
                     <span class="ctx-num">68%</span>
                   </div>
-                  <button class="row-menu-btn" type="button" data-menu-session="codex-2" aria-label="Chat 2 aksiyonları" aria-haspopup="menu">
+                  <button class="row-menu-btn" type="button" data-menu-session="codex-2" aria-label="Actions for Chat 2" aria-haspopup="menu">
                     <svg class="icon"><use href="#i-more"></use></svg>
                   </button>
                 </div>
@@ -229,36 +229,36 @@
                   <h3 id="opencodeHeading">OpenCode</h3>
                   <span class="agent-count">2</span>
                 </div>
-                <span class="agent-total">bugün 840k</span>
+                <span class="agent-total">today 840k</span>
               </header>
 
-              <article class="session" data-session="oc-build" data-agent="OpenCode" data-name="build" data-state="çalışıyor">
+              <article class="session" data-session="oc-build" data-agent="OpenCode" data-name="build" data-state="working">
                 <div class="session-copy">
                   <div class="session-title">build <span class="session-flag is-compact">compact</span></div>
-                  <div class="session-sub">deepseek-v4.1-flash <span class="dot-sep">·</span> <span class="state state-live">çalışıyor</span></div>
+                  <div class="session-sub">deepseek-v4.1-flash <span class="dot-sep">·</span> <span class="state state-live">working</span></div>
                 </div>
                 <div class="session-tools">
-                  <div class="ctx" aria-label="Bağlam yüzde 87 dolu">
+                  <div class="ctx" aria-label="Context 87 percent full">
                     <span class="ctx-bar" aria-hidden="true"><i class="is-high" style="width:87%"></i></span>
                     <span class="ctx-num is-high">87%</span>
                   </div>
-                  <button class="row-menu-btn" type="button" data-menu-session="oc-build" aria-label="build oturumu aksiyonları" aria-haspopup="menu">
+                  <button class="row-menu-btn" type="button" data-menu-session="oc-build" aria-label="Actions for build" aria-haspopup="menu">
                     <svg class="icon"><use href="#i-more"></use></svg>
                   </button>
                 </div>
               </article>
 
-              <article class="session" data-session="oc-plan" data-agent="OpenCode" data-name="plan" data-state="boşta">
+              <article class="session" data-session="oc-plan" data-agent="OpenCode" data-name="plan" data-state="idle">
                 <div class="session-copy">
                   <div class="session-title">plan</div>
-                  <div class="session-sub">deepseek-v4.1-flash <span class="dot-sep">·</span> <span class="state">boşta</span></div>
+                  <div class="session-sub">deepseek-v4.1-flash <span class="dot-sep">·</span> <span class="state">idle</span></div>
                 </div>
                 <div class="session-tools">
-                  <div class="ctx" aria-label="Bağlam yüzde 54 dolu">
+                  <div class="ctx" aria-label="Context 54 percent full">
                     <span class="ctx-bar" aria-hidden="true"><i style="width:54%"></i></span>
                     <span class="ctx-num">54%</span>
                   </div>
-                  <button class="row-menu-btn" type="button" data-menu-session="oc-plan" aria-label="plan oturumu aksiyonları" aria-haspopup="menu">
+                  <button class="row-menu-btn" type="button" data-menu-session="oc-plan" aria-label="Actions for plan" aria-haspopup="menu">
                     <svg class="icon"><use href="#i-more"></use></svg>
                   </button>
                 </div>
@@ -270,8 +270,8 @@
 
         <section class="decisions" id="decisions" aria-labelledby="decisionsHeading" data-demo-only>
           <div class="section-bar">
-            <h2 class="section-title" id="decisionsHeading"><span class="alert-pip" aria-hidden="true"></span>Kararlar</h2>
-            <span class="section-meta" id="decisionCount">2 bekliyor</span>
+            <h2 class="section-title" id="decisionsHeading"><span class="alert-pip" aria-hidden="true"></span>Decisions</h2>
+            <span class="section-meta" id="decisionCount">2 pending</span>
           </div>
           <div class="decision-list" id="decisionList">
             <article class="decision" data-decision="compact">
@@ -279,17 +279,17 @@
                 <div class="decision-title">
                   <span class="agent-key" aria-hidden="true">OC</span>
                   <span class="decision-name">OpenCode · build</span>
-                  <span class="pct-chip">%87</span>
+                  <span class="pct-chip">87%</span>
                 </div>
                 <div class="decision-actions">
-                  <button class="btn btn-primary" type="button" data-action="compact">Compact et</button>
-                  <button class="btn btn-ghost" type="button" data-action="reject-compact">Reddet</button>
+                  <button class="btn btn-primary" type="button" data-action="compact">Compact</button>
+                  <button class="btn btn-ghost" type="button" data-action="reject-compact">Decline</button>
                 </div>
               </div>
               <div class="decision-copy">
-                <p class="decision-message">Bağlam doldu. Özetleyeyim mi?</p>
-                <p class="decision-purpose"><span class="purpose-label">amaç</span>Bağlamı %31'e indirip çalışmayı sürdürmek</p>
-                <p class="decision-context">onaylarsan %87 → %31 <span class="dot-sep">·</span> 142k / 163k token</p>
+                <p class="decision-message">Context is almost full. Summarize it?</p>
+                <p class="decision-purpose"><span class="purpose-label">goal</span>Bring context down to 31% and keep working</p>
+                <p class="decision-context">if approved 87% → 31% <span class="dot-sep">·</span> 142k / 163k tokens</p>
               </div>
             </article>
 
@@ -298,83 +298,83 @@
                 <div class="decision-title">
                   <span class="agent-key" aria-hidden="true">CX</span>
                   <span class="decision-name">Codex · Chat 1</span>
-                  <span class="bridge-tag" title="Codex köprüsü gerekli">
-                    <svg class="icon"><use href="#i-link"></use></svg>köprü
+                  <span class="bridge-tag" title="Needs the Codex connection">
+                    <svg class="icon"><use href="#i-link"></use></svg>bridge
                   </span>
                 </div>
                 <div class="decision-actions">
-                  <button class="btn btn-small" type="button" data-action="approve-once">Bir kez</button>
-                  <button class="btn btn-small" type="button" data-action="approve-always">Her zaman</button>
-                  <button class="btn btn-danger" type="button" data-action="reject-approval">Reddet</button>
+                  <button class="btn btn-small" type="button" data-action="approve-once">Once</button>
+                  <button class="btn btn-small" type="button" data-action="approve-always">Always</button>
+                  <button class="btn btn-danger" type="button" data-action="reject-approval">Decline</button>
                 </div>
               </div>
               <div class="decision-copy">
                 <div class="cmd-block">
                   <span class="cmd-label">shell</span><span class="arrow">→</span><code>npm test</code>
                 </div>
-                <p class="decision-purpose"><span class="purpose-label">amaç</span>Chat 1'in değişikliklerini testle doğrulamak</p>
-                <p class="decision-context">onaylarsan test çalışır <span class="dot-sep">·</span> cwd · kota-widget-mockup</p>
+                <p class="decision-purpose"><span class="purpose-label">goal</span>Verify the changes in Chat 1 with the test suite</p>
+                <p class="decision-context">if approved the tests run <span class="dot-sep">·</span> cwd · my-project</p>
               </div>
             </article>
           </div>
         </section>
 
         <footer class="statusbar" data-demo-only>
-          <span class="live">Örnek görünüm</span>
-          <span class="bridge-note"><svg class="icon"><use href="#i-link"></use></svg>Codex · Claude · Gemini köprü</span>
+          <span class="live">Demo view</span>
+          <span class="bridge-note"><svg class="icon"><use href="#i-link"></use></svg>6 agents · sample data</span>
           <time class="footer-time" data-clock datetime="2026-11-14T12:58">12:58</time>
         </footer>
 
-        <div class="settings-popover" id="settingsPopover" role="group" aria-label="Görünüm ayarları" hidden>
-          <div class="popover-title">Görünüm</div>
+        <div class="settings-popover" id="settingsPopover" role="group" aria-label="Appearance settings" hidden>
+          <div class="popover-title">Appearance</div>
           <div class="palette-block">
-            <div class="palette-options" role="radiogroup" aria-label="Renk paleti">
+            <div class="palette-options" role="radiogroup" aria-label="Color palette">
               <button class="palette-option" type="button" role="radio" aria-checked="false" data-palette="amber">
                 <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
-                <span class="palette-name">Kehribar</span>
+                <span class="palette-name">Amber</span>
               </button>
               <button class="palette-option" type="button" role="radio" aria-checked="true" data-palette="signal">
                 <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
-                <span class="palette-name">Sinyal</span>
+                <span class="palette-name">Signal</span>
               </button>
               <button class="palette-option" type="button" role="radio" aria-checked="false" data-palette="moss">
                 <span class="palette-chip" aria-hidden="true"><i class="chip-panel"></i><i class="chip-accent"></i><i class="chip-warn"></i></span>
-                <span class="palette-name">Yosun</span>
+                <span class="palette-name">Moss</span>
               </button>
             </div>
           </div>
           <button class="popover-row" type="button" data-setting="chart" aria-pressed="true">
-            <span>Token grafiği</span><span class="mini-switch" aria-hidden="true"></span>
+            <span>Token chart</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
           <button class="popover-row" type="button" data-setting="cache" aria-pressed="false" data-demo-only>
-            <span>Cache tokenları</span><span class="mini-switch" aria-hidden="true"></span>
+            <span>Cache tokens</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
           <button class="popover-row" type="button" data-action="always-on-top" aria-pressed="false" data-desktop-only hidden>
-            <span>Üstte göster</span><span class="mini-switch" aria-hidden="true"></span>
+            <span>Always on top</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
           <button class="popover-row" type="button" data-setting="opaque" aria-pressed="false">
-            <span>Opak panel</span><span class="mini-switch" aria-hidden="true"></span>
+            <span>Opaque panel</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
           <button class="popover-row" type="button" data-setting="light" aria-pressed="false">
-            <span>Aydınlık tema</span><span class="mini-switch" aria-hidden="true"></span>
+            <span>Light theme</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
-          <button class="popover-row" type="button" data-setting="approval-scope" aria-pressed="false" title="Onay kapsamı: kapalıyken tüm araç çağrıları, açıkken yalnızca komut, dosya yazma/düzenleme/silme ve MCP Docket'e sorulur" data-desktop-only hidden>
-            <span>Onay: sadece riskli</span><span class="mini-switch" aria-hidden="true"></span>
+          <button class="popover-row" type="button" data-setting="approval-scope" aria-pressed="false" title="Approval scope: off asks Docket about every tool call; on asks only about commands, file writes, edits and deletes, and MCP" data-desktop-only hidden>
+            <span>Approvals: risky only</span><span class="mini-switch" aria-hidden="true"></span>
           </button>
-          <button class="popover-row" type="button" data-action="hide" data-desktop-only hidden>Paneli gizle</button>
-          <button class="popover-row" type="button" data-action="quit" data-desktop-only hidden>Çıkış</button>
-          <div class="popover-foot" data-demo-only>temsili veri · 14 Kas</div>
+          <button class="popover-row" type="button" data-action="hide" data-desktop-only hidden>Hide panel</button>
+          <button class="popover-row" type="button" data-action="quit" data-desktop-only hidden>Quit</button>
+          <div class="popover-foot" data-demo-only>sample data · 14 Nov</div>
         </div>
       </section>
     </div>
   </main>
 
-  <div class="row-popover" id="rowMenu" role="menu" aria-label="Oturum aksiyonları" hidden>
+  <div class="row-popover" id="rowMenu" role="menu" aria-label="Session actions" hidden>
     <div class="row-popover-head" id="rowMenuHead">Chat 1</div>
     <button class="row-popover-item" type="button" role="menuitem" data-menu-action="compact">
-      <span>Compact et</span><span class="menu-tag" id="menuBridgeTag" hidden>köprü</span>
+      <span>Compact</span><span class="menu-tag" id="menuBridgeTag" hidden>bridge</span>
     </button>
-    <button class="row-popover-item is-danger" type="button" role="menuitem" data-menu-action="stop">Durdur</button>
+    <button class="row-popover-item is-danger" type="button" role="menuitem" data-menu-action="stop">Stop</button>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

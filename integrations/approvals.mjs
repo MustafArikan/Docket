@@ -2,7 +2,7 @@
 // A hook calls requestApproval(); it returns "allow", "deny" or null. null means "no decision", and
 // each adapter prints its own tool's fallback for it (Claude: nothing; Cursor/Antigravity: "ask";
 // Grok: "defer"). Nothing here ever allows on its own. A request with `risky: false` gets null at once
-// when Docket's "Onay kapsamı" is "Sadece riskli" (docket.alive: {"scope":"risky"}). Tools that
+// when Docket's "Approval scope" is "Risky only" (docket.alive: {"scope":"risky"}). Tools that
 // fail open on hook timeout must pass waitMs well below that timeout. PreToolUse-style hooks run on every tool call, so the
 // "Docket not running" path is a single lstat.
 import crypto from "node:crypto";

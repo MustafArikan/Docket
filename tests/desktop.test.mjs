@@ -58,7 +58,7 @@ test('failed pin preserves state, shows error and allows retry', async () => {
   assert.equal(buttons.pinButton.getAttribute('aria-pressed'), 'true');
   assert.equal(buttons.pinButton.disabled, false);
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /tekrar deneyin/i);
+  assert.match(messages[0], /try again/i);
 });
 
 test('initial IPC failure leaves pin disabled instead of inventing state', async () => {

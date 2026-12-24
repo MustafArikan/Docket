@@ -87,7 +87,7 @@ export function bindLiveProviders(desktop, showToast) {
       showToast(success);
     } catch (error) {
       showToast(typeof error === "string" && error.length < 180
-        ? error : "İşlem tamamlanamadı. Bağlantıyı ve isteğin durumunu kontrol et.");
+        ? error : "Action failed. Check the connection and the state of the request.");
     } finally {
       busy.delete(key);
       render(lastSnapshot);
@@ -118,31 +118,31 @@ export function bindLiveProviders(desktop, showToast) {
     const command = compactCommands[session.provider];
     if (!session.canCompact && command === "/compact" && session.terminalCompact && context !== null && context >= 50) {
       // Docket types /compact into the agent's tmux pane; Rust re-checks idle state and the pane.
-      const idle = session.message === "Boşta" && !approvals.length;
-      const button = action("Compact et", "btn-small live-compact", () => {
-        if (idle) send("send_compact_to_terminal", data, key, "/compact terminale gönderildi.");
+      const idle = session.message === "Idle" && !approvals.length;
+      const button = action("Compact", "btn-small live-compact", () => {
+        if (idle) send("send_compact_to_terminal", data, key, "Sent /compact to the terminal.");
       });
       button.disabled = busy.has(key) || !idle;
-      button.title = idle ? "/compact komutunu oturumun tmux paneline gönderir" : "Oturum boşta olunca compact edilebilir";
-      button.setAttribute("aria-label", `${providerNames[session.provider]} oturumunu terminalde compact et`);
+      button.title = idle ? "Types /compact into the session's tmux pane" : "Available when the session is idle";
+      button.setAttribute("aria-label", `Compact the ${providerNames[session.provider]} session in its terminal`);
       header.append(button);
     } else if (!session.canCompact && command && context !== null && context >= 50) {
-      const button = action(`${command} kopyala`, "btn-small live-compact", async () => {
+      const button = action(`Copy ${command}`, "btn-small live-compact", async () => {
         showToast(await copyText(command)
-          ? `${command} komutu kopyalandı, terminale yapıştır`
-          : `Kopyalanamadı · ${providerNames[session.provider]} içinde ${command} yaz`);
+          ? `Copied ${command}, paste it in the terminal`
+          : `Could not copy · type ${command} in ${providerNames[session.provider]}`);
       });
-      button.setAttribute("aria-label", `${providerNames[session.provider]} compact komutunu (${command}) kopyala`);
+      button.setAttribute("aria-label", `Copy the ${providerNames[session.provider]} compact command (${command})`);
       header.append(button);
     } else if (session.canCompact) {
-      const button = action("Compact et", "btn-small live-compact", () => send("compact_live_session", data, key, session.provider === "codex" ? "Compact isteği gönderildi." : "Compact tamamlandı."));
+      const button = action("Compact", "btn-small live-compact", () => send("compact_live_session", data, key, session.provider === "codex" ? "Compact requested." : "Compact finished."));
       button.disabled = busy.has(key);
       if (context !== null && context >= 50) {
         header.append(button);
       } else {
         const menu = element("details", "live-session-menu", "");
         const trigger = element("summary", "row-menu-btn", "");
-        trigger.setAttribute("aria-label", `${session.title} oturumu aksiyonları`);
+        trigger.setAttribute("aria-label", `Actions for ${session.title}`);
         trigger.append(icon("more"));
         menu.append(trigger, button);
         header.append(menu);
@@ -152,8 +152,8 @@ export function bindLiveProviders(desktop, showToast) {
       if (session.provider === "codex") {
         const model = element("details", "live-session-model", "");
         const modelLabel = element("summary", "", session.model);
-        modelLabel.setAttribute("aria-label", `${session.model} · Model değiştirme`);
-        model.append(modelLabel, element("p", "", "Modeli değiştirmek için Codex’te model seçiciyi aç. Terminalde /model komutunu kullan."));
+        modelLabel.setAttribute("aria-label", `${session.model} · Change model`);
+        model.append(modelLabel, element("p", "", "To change the model, open the model picker in Codex. In the terminal, use /model."));
         row.append(model);
       } else {
         row.append(element("p", "live-session-model", session.model));
@@ -161,8 +161,8 @@ export function bindLiveProviders(desktop, showToast) {
     }
     if (!session.placeholder) {
       const known = context !== null;
-      const line = element("p", "live-session-model live-session-context", known ? `Bağlam %${Math.round(context)}` : "Bağlam bilinmiyor");
-      line.setAttribute("aria-label", known ? `Bağlam kullanımı yüzde ${Math.round(context)}` : "Bağlam kullanımı bilinmiyor");
+      const line = element("p", "live-session-model live-session-context", known ? `Context ${Math.round(context)}%` : "Context unknown");
+      line.setAttribute("aria-label", known ? `Context ${Math.round(context)} percent used` : "Context use unknown");
       row.append(line);
     }
     for (const approval of approvals) row.append(approvalCard(approval));
@@ -177,13 +177,13 @@ export function bindLiveProviders(desktop, showToast) {
     card.append(element("p", "live-approval-tool", tool), element("p", "live-approval-question", question));
 
     const targets = [
-      ["Çalışma dizini", approval.cwd],
-      ["Komut", approval.command],
-      ["Kaynak", approval.resource]
+      ["Working directory", approval.cwd],
+      ["Command", approval.command],
+      ["Resource", approval.resource]
     ].filter(([, value]) => value && value !== question);
     if (targets.length) {
       const details = element("details", "live-approval-target", "");
-      details.append(element("summary", "", "İstek ayrıntıları"));
+      details.append(element("summary", "", "Request details"));
       for (const [label, value] of targets) {
         details.append(element("p", "live-approval-question", `${label} · ${value}`));
       }
@@ -193,16 +193,16 @@ export function bindLiveProviders(desktop, showToast) {
     const controls = element("div", "decision-actions", "");
     const reply = decision => send("answer_live_approval", {
       provider: approval.provider, id: approval.id, decision
-    }, key, "Karar gönderildi.");
-    // Deny-only hooks (Grok): "Devam" hands the call back to the agent's own terminal prompt.
+    }, key, "Decision sent.");
+    // Deny-only hooks (Grok): "Continue" hands the call back to the agent's own terminal prompt.
     const denyOnly = approval.canAccept === false;
-    const accept = action(denyOnly ? "Devam" : "Bir kez izin ver", "btn-primary", () => reply("accept"));
-    const reject = action("Reddet", "btn-danger", () => reply("decline"));
+    const accept = action(denyOnly ? "Continue" : "Allow once", "btn-primary", () => reply("accept"));
+    const reject = action("Decline", "btn-danger", () => reply("decline"));
     accept.disabled = busy.has(key);
     reject.disabled = busy.has(key);
     controls.append(accept, reject);
     card.append(controls);
-    if (denyOnly) card.append(element("p", "live-approval-question", "Devam: izin terminalde verilir."));
+    if (denyOnly) card.append(element("p", "live-approval-question", "Continue: answer the prompt in the terminal."));
     return card;
   }
 
@@ -225,7 +225,7 @@ export function bindLiveProviders(desktop, showToast) {
     const approvals = (snapshot?.approvals ?? []).filter(item => !answered.has(approvalKey(item)));
     const connected = snapshot?.status === "available" ||
       snapshot?.providers?.some(provider => provider.status === "available");
-    const disconnected = snapshot?.message || "Canlı sağlayıcı bağlantısı yok.";
+    const disconnected = snapshot?.message || "No live provider connection.";
 
     const approvalsBySession = new Map();
     for (const approval of approvals) {
@@ -241,11 +241,11 @@ export function bindLiveProviders(desktop, showToast) {
     });
     for (const pending of approvalsBySession.values()) {
       const {provider, sessionId} = pending[0];
-      rows.push(sessionRow({provider, id: sessionId, title: "Oturum bilgisi yok", placeholder: true}, pending));
+      rows.push(sessionRow({provider, id: sessionId, title: "No session details", placeholder: true}, pending));
     }
     sessionList.replaceChildren(...rows);
-    sessionCount.textContent = sessions.length ? `${sessions.length} aktif` : "";
-    setStatus(sessionStatus, sessions.length ? "" : connected ? "Aktif oturum yok." : disconnected);
+    sessionCount.textContent = sessions.length ? `${sessions.length} active` : "";
+    setStatus(sessionStatus, sessions.length ? "" : connected ? "No active sessions." : disconnected);
   }
 
   sessionList.addEventListener("keydown", event => {
@@ -275,7 +275,7 @@ export function bindLiveProviders(desktop, showToast) {
   window.setInterval(refresh, 5000);
   return refresh;
 
-  // "Onay kapsamı" lives in Docket's native settings so hook scripts read it from docket.alive.
+  // "Approval scope" lives in Docket's native settings so hook scripts read it from docket.alive.
   async function bindApprovalScope() {
     const toggle = document.querySelector('[data-setting="approval-scope"]');
     if (!toggle) return;
@@ -297,9 +297,9 @@ export function bindLiveProviders(desktop, showToast) {
         await desktop.invoke("set_live_provider_settings", {settings: next});
         settings = next;
         apply();
-        showToast(next.approvalScope === "risky" ? "Yalnızca riskli araç çağrıları sorulacak" : "Tüm araç çağrıları sorulacak");
+        showToast(next.approvalScope === "risky" ? "Only risky tool calls will be asked" : "All tool calls will be asked");
       } catch (error) {
-        showToast(typeof error === "string" && error.length < 180 ? error : "Onay kapsamı kaydedilemedi.");
+        showToast(typeof error === "string" && error.length < 180 ? error : "Could not save the approval scope.");
       } finally {
         toggle.disabled = false;
       }

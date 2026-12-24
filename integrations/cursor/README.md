@@ -31,7 +31,7 @@ On Windows, use a command such as `node C:\path\to\reporter.mjs`. Cursor reloads
 
 ## Approvals in Docket (optional)
 
-`approval.mjs` sends shell commands (`beforeShellExecution`) and MCP calls (`beforeMCPExecution`) to Docket's "İzin ver / Reddet" card through `../approvals.mjs`. Add to `hooks.json`, keeping the reporter entries:
+`approval.mjs` sends shell commands (`beforeShellExecution`) and MCP calls (`beforeMCPExecution`) to Docket's "Allow / Decline" card through `../approvals.mjs`. Add to `hooks.json`, keeping the reporter entries:
 
 ```json
 "beforeShellExecution": [{ "command": "node /absolute/path/to/approval.mjs", "timeout": 60 }],

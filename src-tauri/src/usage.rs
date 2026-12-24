@@ -61,7 +61,7 @@ struct AgentLimits {
     id: &'static str,
     five_hour: Option<LimitWindow>,
     weekly: Option<LimitWindow>,
-    /// A single plan-wide window (Grok), with the plan's own name for it when given.
+    /// A single plan-wide window (Grok, free Codex), with the plan's own name for it when given.
     #[serde(skip_serializing_if = "Option::is_none")]
     period: Option<LimitWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -214,6 +214,11 @@ fn codex_limits(quota: Option<&Quota>, now: i64) -> AgentLimits {
         let (slot, span) = match (window.window_duration_mins, position) {
             (Some(300), _) | (None, 0) => (&mut limits.five_hour, 5 * HOUR),
             (Some(10080), _) | (None, 1) => (&mut limits.weekly, 7 * 24 * HOUR),
+            // The free plan has a single 30-day window instead.
+            (Some(minutes), _) if minutes > 10080 => {
+                limits.period_name = Some(format!("{} days", minutes / 1440));
+                (&mut limits.period, minutes as i64 * 60)
+            }
             _ => continue,
         };
         *slot = limit_window(window.used_percent, window.resets_at, now, span, now);
@@ -1008,7 +1013,7 @@ fn add_cursor_usage(data: &[u8], history: &mut History) {
             history.incomplete = true;
             continue;
         };
-        let model = row.model.as_deref().and_then(usage_label).unwrap_or("model bilinmiyor");
+        let model = row.model.as_deref().and_then(usage_label).unwrap_or("unknown model");
         history.add_tokens(row.timestamp, tokens, &format!("Cursor · {model}"));
     }
 }
@@ -1580,6 +1585,15 @@ mod tests {
         assert_eq!(limits.five_hour, Some(LimitWindow { used_percent: 20.0, resets_at: Some(200), stale: false }));
         assert_eq!(limits.weekly.map(|w| w.stale), Some(true));
         assert!(codex_limits(None, 100).observed_at.is_none());
+
+        let free = Quota {
+            primary: Some(QuotaWindow { used_percent: 30.0, window_duration_mins: Some(43200), resets_at: Some(200) }),
+            secondary: None,
+        };
+        let limits = codex_limits(Some(&free), 100);
+        assert_eq!(limits.period, Some(LimitWindow { used_percent: 30.0, resets_at: Some(200), stale: false }));
+        assert_eq!(limits.period_name.as_deref(), Some("30 days"));
+        assert!(limits.five_hour.is_none() && limits.weekly.is_none());
     }
 
     #[test]
@@ -1880,7 +1894,7 @@ mod tests {
         .join("\n");
         add_cursor_usage(file.as_bytes(), &mut history);
         assert_eq!(history.points[0].models, BTreeMap::from([("Cursor · claude-4.5-sonnet".into(), 35)]));
-        assert_eq!(history.points[1].models, BTreeMap::from([("Cursor · model bilinmiyor".into(), 35)]));
+        assert_eq!(history.points[1].models, BTreeMap::from([("Cursor · unknown model".into(), 35)]));
         assert!(history.incomplete, "a record without token counts is not shown as zero");
     }
 

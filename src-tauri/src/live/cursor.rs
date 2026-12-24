@@ -22,7 +22,7 @@ struct Presence {
 }
 
 pub(super) fn read_sessions() -> Result<Vec<super::Session>, String> {
-    let config = dirs::config_dir().ok_or_else(|| "Cursor kancası ayarlanmamış.".to_owned())?;
+    let config = dirs::config_dir().ok_or_else(|| "The Cursor hook is not set up.".to_owned())?;
     read_sessions_from(&config.join("dev.mustafarikan.docket/cursor-presence"), unix_now())
 }
 
@@ -30,9 +30,9 @@ fn read_sessions_from(directory: &Path, now: u64) -> Result<Vec<super::Session>,
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err("Cursor kancası ayarlanmamış.".into())
+            return Err("The Cursor hook is not set up.".into())
         }
-        Err(_) => return Err("Cursor oturum bildirimleri okunamadı.".into()),
+        Err(_) => return Err("Could not read Cursor session reports.".into()),
     };
 
     let mut sessions = Vec::new();
@@ -72,13 +72,13 @@ fn read_sessions_from(directory: &Path, now: u64) -> Result<Vec<super::Session>,
         sessions.push(super::Session {
             id: row.session_id,
             provider: "cursor",
-            title: "Cursor oturumu".into(),
+            title: "Cursor session".into(),
             project,
             model,
             updated_at: row.updated_at as i64,
             can_compact: false,
             context_percent: None,
-            message: Some(if row.status == "working" { "Çalışıyor" } else { "Boşta" }),
+            message: Some(if row.status == "working" { "Working" } else { "Idle" }),
             pid: None,
             terminal_compact: false,
         });
@@ -156,7 +156,7 @@ mod tests {
         let sessions = read_sessions_from(&fixture.0, 100_000).unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, "session-1");
-        assert_eq!(sessions[0].message, Some("Boşta"));
+        assert_eq!(sessions[0].message, Some("Idle"));
         assert_eq!(sessions[0].context_percent, None);
         assert!(!sessions[0].can_compact);
     }

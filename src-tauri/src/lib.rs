@@ -38,7 +38,7 @@ pub fn run() {
             if widget::create_tray(app.handle()).is_err() {
                 // A missing tray must not strand the window on GNOME/Wayland.
                 eprintln!(
-                    "Docket: tepsi kullanılamıyor; uygulama başlatıcıdan yeniden açılabilir."
+                    "Docket: no system tray available; reopen the panel from the app launcher."
                 );
             }
             #[cfg(target_os = "linux")]
@@ -64,7 +64,7 @@ pub fn run() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Docket başlatılamadı")
+        .expect("Docket failed to start")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {

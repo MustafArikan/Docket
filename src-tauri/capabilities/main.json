@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Yalnızca yerel ana pencere; dosya, kabuk veya ağ eklentisi yetkisi yok.",
+  "description": "Local main window only; no file, shell or network plugin permissions.",
   "windows": ["main"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

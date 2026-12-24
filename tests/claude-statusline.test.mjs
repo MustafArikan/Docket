@@ -30,7 +30,7 @@ test("Claude status line stores only the rate-limit subset and prints a short li
   try {
     const result = run(cache, JSON.stringify(payload));
     assert.equal(result.status, 0);
-    assert.equal(result.stdout, "Opus · bağlam %8 · 5s %77 kaldı · hafta %59 kaldı");
+    assert.equal(result.stdout, "Opus · context 8% · 5h 77% left · week 59% left");
     const stored = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.deepEqual(Object.keys(stored).sort(), ["five_hour", "observed_at", "seven_day"]);
     assert.deepEqual(stored.five_hour, { used_percentage: 23.5, resets_at: 1738425600 });

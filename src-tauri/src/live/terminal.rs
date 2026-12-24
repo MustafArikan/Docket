@@ -71,7 +71,7 @@ pub(super) async fn list_panes() -> Panes {
 }
 
 pub(super) async fn send_compact(pane: &str) -> Result<(), String> {
-    let failed = || "Komut tmux paneline gönderilemedi.".to_owned();
+    let failed = || "Could not send the command to the tmux pane.".to_owned();
     if !valid_pane(pane) {
         return Err(failed());
     }

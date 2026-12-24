@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Antigravity CLI (agy) PreToolUse hook (~/.gemini/config/hooks.json): asks Docket "İzin ver / Reddet".
+// Antigravity CLI (agy) PreToolUse hook (~/.gemini/config/hooks.json): asks Docket "Allow / Decline".
 // Without a Docket decision it prints {"decision":"ask"}: agy's own prompt (and its "Always Allow"
 // cache) decides. agy kills a hook after 30 s by default, so it waits well under that.
 import path from "node:path";
@@ -40,7 +40,7 @@ export async function decide(payload, options) {
     risky: isRisky(call.name),
   }, { waitMs: WAIT_MS, ...options });
   if (behavior === "allow") return { decision: "allow" };
-  if (behavior === "deny") return { decision: "deny", reason: "Docket'ten reddedildi." };
+  if (behavior === "deny") return { decision: "deny", reason: "Declined in Docket." };
   return ASK;
 }
 

@@ -199,7 +199,7 @@ impl Session {
                 let reply = frame
                     .get("result")
                     .cloned()
-                    .ok_or_else(|| "Codex App Server işlemi reddetti.".to_owned());
+                    .ok_or_else(|| "Codex App Server rejected the request.".to_owned());
                 let _ = sender.send(reply);
             }
         }
@@ -225,8 +225,8 @@ impl Connection {
         let message = Message::Text(value.to_string().into());
         tokio::time::timeout(RPC_TIMEOUT, self.input.send(message))
             .await
-            .map_err(|_| "Codex bağlantısı zaman aşımına uğradı.".to_owned())?
-            .map_err(|_| "Codex bağlantısı kapandı.".to_owned())
+            .map_err(|_| "The Codex connection timed out.".to_owned())?
+            .map_err(|_| "The Codex connection closed.".to_owned())
     }
 
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -240,7 +240,7 @@ impl Connection {
         {
             Ok(()) => match tokio::time::timeout(RPC_TIMEOUT, receiver).await {
                 Ok(Ok(result)) => result,
-                _ => Err("Codex App Server'dan yanıt alınamadı.".to_owned()),
+                _ => Err("No response from Codex App Server.".to_owned()),
             },
             Err(error) => Err(error),
         };
@@ -260,7 +260,7 @@ impl Connection {
             .await?;
         let loaded_ids = loaded["data"]
             .as_array()
-            .ok_or_else(|| "Codex oturum listesi okunamadı.".to_owned())?;
+            .ok_or_else(|| "Could not read the Codex session list.".to_owned())?;
         let list = if loaded_ids.is_empty() {
             json!({"data":[]})
         } else {
@@ -302,7 +302,7 @@ impl Connection {
             session.snapshot.sessions = sessions;
             session.snapshot.error = (!loaded["nextCursor"].is_null()
                 || !list["nextCursor"].is_null())
-            .then(|| "Yalnızca ilk 100 yüklü Codex oturumu denetlendi.".to_owned());
+            .then(|| "Only the first 100 loaded Codex sessions were checked.".to_owned());
             (subscribe, unsubscribe)
         };
         for id in unsubscribe {
@@ -340,7 +340,7 @@ impl Connection {
             let state = session
                 .threads
                 .get_mut(id)
-                .ok_or("Codex oturumu artık açık değil.")?;
+                .ok_or("The Codex session is no longer open.")?;
             if state.subscribed {
                 return Ok(());
             }
@@ -388,7 +388,7 @@ fn loaded_sessions(response: &Value, loaded_ids: &[Value]) -> Vec<CodexLiveSessi
             let title = thread["name"]
                 .as_str()
                 .filter(|title| !title.trim().is_empty())
-                .unwrap_or("Codex oturumu")
+                .unwrap_or("Codex session")
                 .to_owned();
             let project = thread["cwd"]
                 .as_str()
@@ -428,7 +428,7 @@ async fn read_frames(mut input: SplitStream<Socket>, session: Arc<Mutex<Session>
     }
     let mut session = session.lock().unwrap();
     session.snapshot = CodexLiveSnapshot {
-        error: Some("Codex App Server bağlantısı kapandı.".to_owned()),
+        error: Some("The Codex App Server connection closed.".to_owned()),
         ..CodexLiveSnapshot::default()
     };
     session.pending.clear();
@@ -452,13 +452,13 @@ fn socket_path(path: Option<String>) -> Result<PathBuf, String> {
         std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
             .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
-            .ok_or_else(|| "Codex dizini bulunamadı.".to_owned())?
+            .ok_or_else(|| "Codex directory not found.".to_owned())?
             .join("app-server-control/app-server-control.sock")
     };
     if !path.is_absolute()
         || !std::fs::metadata(&path).is_ok_and(|meta| meta.file_type().is_socket())
     {
-        return Err("Çalışan bir Codex App Server yerel soketi bulunamadı.".to_owned());
+        return Err("No running Codex App Server socket found.".to_owned());
     }
     Ok(path)
 }
@@ -470,8 +470,8 @@ async fn connect_socket(path: Option<String>) -> Result<Socket, String> {
     let path = socket_path(path)?;
     let stream = tokio::time::timeout(RPC_TIMEOUT, LocalSocket::connect(path))
         .await
-        .map_err(|_| "Codex soketi bağlantısı zaman aşımına uğradı.".to_owned())?
-        .map_err(|_| "Codex App Server soketine bağlanılamadı.".to_owned())?;
+        .map_err(|_| "Connecting to the Codex socket timed out.".to_owned())?
+        .map_err(|_| "Could not connect to the Codex App Server socket.".to_owned())?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME))
         .max_frame_size(Some(MAX_FRAME));
@@ -480,14 +480,14 @@ async fn connect_socket(path: Option<String>) -> Result<Socket, String> {
         client_async_with_config("ws://localhost/", stream, Some(config)),
     )
     .await
-    .map_err(|_| "Codex WebSocket bağlantısı zaman aşımına uğradı.".to_owned())?
-    .map_err(|_| "Codex WebSocket bağlantısı kurulamadı.".to_owned())?;
+    .map_err(|_| "The Codex WebSocket connection timed out.".to_owned())?
+    .map_err(|_| "Could not open the Codex WebSocket connection.".to_owned())?;
     Ok(socket)
 }
 
 #[cfg(not(unix))]
 async fn connect_socket(_: Option<String>) -> Result<Socket, String> {
-    Err("Bu platformda Codex yerel soket bağlantısı doğrulanmadı.".to_owned())
+    Err("The local Codex socket is not verified on this platform.".to_owned())
 }
 
 impl CodexLive {
@@ -580,7 +580,7 @@ impl CodexLive {
                 .iter()
                 .find(|request| !request.answered && request.view.id == approval_id)
                 .map(|request| request.raw_id.clone())
-                .ok_or_else(|| "Bu Codex isteği artık beklemiyor.".to_owned())?
+                .ok_or_else(|| "This Codex request is no longer pending.".to_owned())?
         };
         let decision = if accept { "accept" } else { "decline" };
         connection
@@ -609,7 +609,7 @@ impl CodexLive {
                 .iter()
                 .any(|thread| thread.id == thread_id)
             {
-                return Err("Codex oturumu artık açık değil.".into());
+                return Err("The Codex session is no longer open.".into());
             }
         }
         connection.subscribe(thread_id).await?;
@@ -620,7 +620,7 @@ impl CodexLive {
             )
             .await?;
         if current["thread"]["status"]["type"] != "idle" {
-            return Err("Compact için Codex oturumu boşta olmalı.".to_owned());
+            return Err("The Codex session must be idle to compact.".to_owned());
         }
         {
             let mut session = connection.session.lock().unwrap();
@@ -630,14 +630,14 @@ impl CodexLive {
                 .iter()
                 .any(|request| request.view.thread_id == thread_id)
             {
-                return Err("Bu oturumda bekleyen bir karar var.".to_owned());
+                return Err("This session has a pending decision.".to_owned());
             }
             let state = session
                 .threads
                 .get_mut(thread_id)
                 .ok_or_else(disconnected)?;
             if state.compact_status == Some(CompactStatus::Requested) {
-                return Err("Bu oturumda compact zaten sürüyor.".into());
+                return Err("A compact is already running in this session.".into());
             }
             state.compact_status = Some(CompactStatus::Requested);
             state.compact_started_at = Some(Instant::now());
@@ -666,7 +666,7 @@ impl CodexLive {
 }
 
 fn disconnected() -> String {
-    "Codex App Server bağlantısı yok.".to_owned()
+    "Not connected to Codex App Server.".to_owned()
 }
 
 fn validate_generation(session: &Session, connection_id: &str) -> Result<(), String> {

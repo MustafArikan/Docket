@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cursor beforeShellExecution / beforeMCPExecution hook: asks Docket "İzin ver / Reddet".
+// Cursor beforeShellExecution / beforeMCPExecution hook: asks Docket "Allow / Decline".
 // Cursor fails open (runs the command) on a hook timeout, crash or empty output, so every path
 // that has no Docket decision prints {"permission":"ask"} and waits well under the 60 s timeout.
 import path from "node:path";
@@ -38,7 +38,7 @@ export async function decide(payload, options) {
   }, { waitMs: WAIT_MS, ...options });
   if (behavior === "allow") return { permission: "allow" };
   if (behavior === "deny") {
-    return { permission: "deny", user_message: "Docket'ten reddedildi.", agent_message: "The user denied this in Docket." };
+    return { permission: "deny", user_message: "Declined in Docket.", agent_message: "The user denied this in Docket." };
   }
   return ASK;
 }

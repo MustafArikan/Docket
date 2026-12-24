@@ -74,7 +74,7 @@ struct SessionRow {
 }
 
 fn default_title() -> String {
-    "OpenCode oturumu".into()
+    "OpenCode session".into()
 }
 
 #[derive(Deserialize)]
@@ -157,7 +157,7 @@ impl OpenCode {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(5))
             .build()
-            .map_err(|_| "OpenCode bağlantısı hazırlanamadı.")?;
+            .map_err(|_| "Could not set up the OpenCode connection.")?;
         Ok(Self {
             endpoint,
             client,
@@ -191,24 +191,24 @@ impl OpenCode {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| "OpenCode yanıtı okunamadı.")?
+            .map_err(|_| "Could not read the OpenCode response.")?
         {
             if body.len().saturating_add(chunk.len()) > MAX_BODY {
-                return Err("OpenCode yanıtı çok büyük.".into());
+                return Err("The OpenCode response is too large.".into());
             }
             body.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&body).map_err(|_| "OpenCode sunucu yanıtı tanınmadı.".into())
+        serde_json::from_slice(&body).map_err(|_| "Unrecognized OpenCode server response.".into())
     }
 
     async fn response(request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
         let response = request
             .send()
             .await
-            .map_err(|_| "OpenCode yanıt vermedi.")?;
+            .map_err(|_| "OpenCode did not respond.")?;
         if !response.status().is_success() {
             return Err(format!(
-                "OpenCode bağlantısı HTTP {} döndürdü.",
+                "OpenCode returned HTTP {}.",
                 response.status().as_u16()
             ));
         }
@@ -394,9 +394,9 @@ impl OpenCode {
             .await?
             .into_iter()
             .find(|approval| approval.id == request_id && approval.session_id == session_id)
-            .ok_or("Bu izin isteği artık beklemede değil.")?;
+            .ok_or("This permission request is no longer pending.")?;
         if matches!(response, PermissionReply::Always) && approval.always.is_empty() {
-            return Err("OpenCode bu istek için kalıcı izin kapsamı bildirmedi.".into());
+            return Err("OpenCode reported no permanent permission scope for this request.".into());
         }
         if self.uses_service_api().await? {
             let path = format!(
@@ -417,23 +417,23 @@ impl OpenCode {
         .await?;
         accepted
             .then_some(())
-            .ok_or("OpenCode izin yanıtını kabul etmedi.".into())
+            .ok_or("OpenCode did not accept the permission reply.".into())
     }
 
     pub async fn compact(&self, session_id: &str) -> Result<(), String> {
         if !valid_id(session_id, "ses_") {
-            return Err("OpenCode oturumu geçersiz.".into());
+            return Err("Invalid OpenCode session.".into());
         }
         let _guard = COMPACT_ACTION
             .try_lock()
-            .map_err(|_| "OpenCode özeti zaten bekleniyor.")?;
+            .map_err(|_| "An OpenCode summary is already pending.")?;
         if session_status(&self.statuses().await?, session_id) != "idle" {
-            return Err("Yalnızca OpenCode'un boşta bildirdiği açık oturum özetlenebilir.".into());
+            return Err("Only an open session that OpenCode reports as idle can be summarized.".into());
         }
         let session: SessionRow =
             Self::send(self.request(Method::GET, &format!("/session/{session_id}"))).await?;
         if session.id != session_id || session.time.archived.is_some() {
-            return Err("OpenCode oturumu özetlemeye uygun değil.".into());
+            return Err("This OpenCode session cannot be summarized.".into());
         }
         let messages: Vec<Value> = Self::send(self.request(
             Method::GET,
@@ -449,15 +449,15 @@ impl OpenCode {
                     .then(|| info.get("model"))
                     .flatten()
             })
-            .ok_or("Oturumun son kullanıcı mesajında model bilgisi bulunamadı.")?;
+            .ok_or("No model found in the session's last user message.")?;
         let read_key = |field| {
             model
                 .get(field)
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
         };
-        let provider = read_key("providerID").ok_or("OpenCode sağlayıcısı bilinmiyor.")?;
-        let model = read_key("modelID").ok_or("OpenCode modeli bilinmiyor.")?;
+        let provider = read_key("providerID").ok_or("Unknown OpenCode provider.")?;
+        let model = read_key("modelID").ok_or("Unknown OpenCode model.")?;
         let statuses = self.statuses().await?;
         if session_status(&statuses, session_id) != "idle"
             || self
@@ -467,7 +467,7 @@ impl OpenCode {
                 .any(|approval| approval.session_id == session_id)
         {
             return Err(
-                "Özetlemek için oturumun boşta olmasını ve izinlerin yanıtlanmasını bekle.".into(),
+                "Wait until the session is idle and its permissions are answered before summarizing.".into(),
             );
         }
         let accepted = Self::send::<bool>(
@@ -478,12 +478,12 @@ impl OpenCode {
         .await?;
         accepted
             .then_some(())
-            .ok_or("OpenCode özetleme isteğini kabul etmedi.".into())
+            .ok_or("OpenCode did not accept the summarize request.".into())
     }
 }
 
 fn loopback_url(endpoint: &str) -> Result<Url, String> {
-    let error = || "OpenCode adresi yerel bir http:// adresi olmalı.".to_owned();
+    let error = || "The OpenCode address must be a local http:// address.".to_owned();
     let mut url = Url::parse(endpoint).map_err(|_| error())?;
     if url.scheme() != "http"
         || !url.username().is_empty()

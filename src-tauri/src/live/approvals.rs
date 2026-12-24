@@ -1,6 +1,6 @@
 //! Docket side of the hook approval bridge (integrations/approvals.mjs). A hook writes
 //! `<id>.json` and waits for `<id>.decision.json`; `docket.alive` tells hooks Docket is running
-//! and carries the "Onay kapsamı" setting: `{"at":<unix s>,"scope":"all"|"risky"}`.
+//! and carries the "Approval scope" setting: `{"at":<unix s>,"scope":"all"|"risky"}`.
 
 use std::{
     fs,
@@ -17,11 +17,11 @@ const MAX_FILE_BYTES: u64 = 8 * 1024;
 const HEARTBEAT: &str = "docket.alive";
 /// Providers whose hooks may use the bridge. Codex and OpenCode answer through their own APIs.
 const PROVIDERS: [&str; 4] = ["claude", "cursor", "antigravity", "grok"];
-/// Their hooks can only deny or defer: Docket's "allow" becomes "Devam" (the agent's own prompt).
+/// Their hooks can only deny or defer: Docket's "allow" becomes "Continue" (the agent's own prompt).
 const DENY_ONLY: [&str; 1] = ["grok"];
 static RISKY_ONLY: AtomicBool = AtomicBool::new(false);
 
-/// "Onay kapsamı": every hooked tool call, or only shell, file write/edit/delete and MCP calls.
+/// "Approval scope": every hooked tool call, or only shell, file write/edit/delete and MCP calls.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
@@ -35,7 +35,7 @@ pub fn set_scope(scope: Scope) {
     RISKY_ONLY.store(scope == Scope::Risky, Ordering::Relaxed);
 }
 
-/// false: Docket's accept only hands the call back to the agent's own prompt ("Devam").
+/// false: Docket's accept only hands the call back to the agent's own prompt ("Continue").
 pub(super) fn can_accept(provider: &str) -> bool {
     !DENY_ONLY.contains(&provider)
 }
@@ -171,7 +171,7 @@ fn read_request(dir: &Path, id: &str) -> Option<Request> {
 }
 
 pub(super) fn answer(provider: &str, id: &str, accept: bool) -> Result<(), String> {
-    let dir = directory().ok_or_else(|| "Onay klasörü bulunamadı.".to_owned())?;
+    let dir = directory().ok_or_else(|| "Approvals directory not found.".to_owned())?;
     answer_in(&dir, provider, id, accept)
 }
 
@@ -181,14 +181,14 @@ fn answer_in(dir: &Path, provider: &str, id: &str, accept: bool) -> Result<(), S
         .flatten()
         .is_some_and(|request| request.provider == provider);
     if !pending {
-        return Err("Bu onay isteği artık beklemiyor.".into());
+        return Err("This approval request is no longer pending.".into());
     }
     let behavior = if accept { "allow" } else { "deny" };
     write_private(
         &dir.join(format!("{id}.decision.json")),
         format!(r#"{{"behavior":"{behavior}"}}"#).as_bytes(),
     )
-    .map_err(|_| "Karar yazılamadı.".into())
+    .map_err(|_| "Could not write the decision.".into())
 }
 
 fn valid_id(value: &str) -> bool {
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"behavior":"allow"}"#);
 
         fixture.request("grok-1", "grok", std::process::id());
-        // Deny-only provider: "Devam" still writes allow, which its hook turns into "defer".
+        // Deny-only provider: "Continue" still writes allow, which its hook turns into "defer".
         answer_in(&fixture.0, "grok", "grok-1", true).unwrap();
         assert!(!can_accept("grok") && can_accept("cursor"));
         fs::remove_file(fixture.0.join("grok-1.json")).unwrap();

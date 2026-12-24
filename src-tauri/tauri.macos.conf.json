@@ -3,7 +3,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Docket — ajan kontrol paneli",
+        "title": "Docket — agent control panel",
         "url": "index.html?embed=1",
         "width": 416,
         "height": 760,

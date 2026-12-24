@@ -9,7 +9,7 @@ export async function bindDesktop(core, { pinButton, topButton, hideButton, quit
       try {
         await core.invoke(command);
       } catch {
-        showToast('Pencere işlemi tamamlanamadı · tekrar deneyin.');
+        showToast('Window action failed · try again.');
       } finally {
         button.disabled = false;
       }
@@ -19,8 +19,8 @@ export async function bindDesktop(core, { pinButton, topButton, hideButton, quit
   function applyPinned(pinned) {
     if (typeof pinned !== 'boolean') throw new Error('Invalid pin state');
     pinButton.setAttribute('aria-pressed', String(pinned));
-    pinButton.setAttribute('aria-label', pinned ? 'Sabitlemeyi kaldır' : 'Paneli sabitle');
-    pinButton.title = pinned ? 'Sabitlemeyi kaldır' : 'Sabitle';
+    pinButton.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin panel');
+    pinButton.title = pinned ? 'Unpin' : 'Pin';
     for (const region of dragRegions) {
       if (pinned) region.removeAttribute('data-tauri-drag-region');
       else region.setAttribute('data-tauri-drag-region', '');
@@ -38,9 +38,9 @@ export async function bindDesktop(core, { pinButton, topButton, hideButton, quit
     applyTop(state.alwaysOnTop);
     pinButton.disabled = false;
     topButton.disabled = state.canAlwaysOnTop !== true;
-    if (topButton.disabled) topButton.title = 'Bu platformda henüz doğrulanmadı';
+    if (topButton.disabled) topButton.title = 'Not yet verified on this platform';
   } catch {
-    showToast('Pencere durumu okunamadı · uygulamayı yeniden açın.');
+    showToast('Could not read the window state · reopen the app.');
     return;
   }
 
@@ -57,10 +57,10 @@ export async function bindDesktop(core, { pinButton, topButton, hideButton, quit
         });
         apply(enabled);
         showToast(command === 'set_pinned'
-          ? (enabled ? 'Panel sabitlendi · konumu kilitli' : 'Sabitleme kaldırıldı')
-          : (enabled ? 'Diğer uygulamaların üstünde gösteriliyor' : 'Üstte gösterme kapatıldı'));
+          ? (enabled ? 'Panel pinned · position locked' : 'Panel unpinned')
+          : (enabled ? 'Shown above other apps' : 'No longer shown above other apps'));
       } catch {
-        showToast('Pencere ayarı değiştirilemedi · tekrar deneyin.');
+        showToast('Could not change the window setting · try again.');
       } finally {
         button.disabled = false;
       }

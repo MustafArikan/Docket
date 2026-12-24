@@ -29,7 +29,7 @@ const tools = {
     module: grok,
     payload: { hookEventName: "pre_tool_use", sessionId: "g-1", cwd: "/w", permissionMode: "default", toolName: "run_terminal_command", toolInput: { command: "rm -rf build" } },
     safe: { hookEventName: "pre_tool_use", sessionId: "g-1", cwd: "/w", permissionMode: "default", toolName: "read_file", toolInput: { path: "/w/a" } },
-    allow: { decision: "defer" }, // Grok's "Devam": its own prompt decides.
+    allow: { decision: "defer" }, // Grok's "Continue": its own prompt decides.
     fallback: { decision: "defer" },
   },
 };
@@ -90,7 +90,7 @@ for (const [provider, tool] of Object.entries(tools)) {
     }
   });
 
-  test(`${provider}: "Sadece riskli" skips safe tools at once and still asks for risky ones`, async () => {
+  test(`${provider}: "Risky only" skips safe tools at once and still asks for risky ones`, async () => {
     const { root, directory, cleanup } = setup({ at: 1, scope: "risky" });
     const options = { root, pollMs: 10, waitMs: 400 };
     try {

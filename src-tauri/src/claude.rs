@@ -40,7 +40,7 @@ pub async fn read_sessions() -> Result<Vec<Session>, String> {
         })
         .filter(|path| path.is_file())
         .unwrap_or_else(|| PathBuf::from("claude"));
-    let unavailable = || "Claude Code açık oturum listesi okunamadı.".to_owned();
+    let unavailable = || "Could not read the list of open Claude Code sessions.".to_owned();
     let mut child = Command::new(executable)
         .args(["agents", "--json"])
         .stdin(Stdio::null())
@@ -92,9 +92,9 @@ fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
         rows.into_iter()
             .filter_map(|row| {
                 let message = match row.status.as_deref()? {
-                    "idle" => "Boşta",
+                    "idle" => "Idle",
                     "waiting" => "Bekliyor",
-                    "busy" => "Çalışıyor",
+                    "busy" => "Working",
                     _ => return None,
                 };
                 let pid = row.pid.filter(|&pid| pid != 0)?;
@@ -109,7 +109,7 @@ fn claude_sessions(output: &[u8]) -> Option<Vec<Session>> {
                     title: row
                         .name
                         .filter(|name| !name.trim().is_empty())
-                        .unwrap_or_else(|| "Claude Code oturumu".into()),
+                        .unwrap_or_else(|| "Claude Code session".into()),
                     project,
                     model: row.model.filter(|model| valid_model(model)),
                     updated_at: row.started_at / 1000,
@@ -294,11 +294,11 @@ mod tests {
         .unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1].id, "124:busy-id");
-        assert_eq!(rows[1].message, "Çalışıyor");
+        assert_eq!(rows[1].message, "Working");
         assert_eq!(rows[0].id, "123:idle-id");
-        assert_eq!(rows[0].title, "Claude Code oturumu");
+        assert_eq!(rows[0].title, "Claude Code session");
         assert_eq!(rows[0].project.as_deref(), Some("docket"));
-        assert_eq!(rows[0].message, "Boşta");
+        assert_eq!(rows[0].message, "Idle");
         assert!(!valid_model("<synthetic>"));
         assert!(!valid_model("not a model"));
     }

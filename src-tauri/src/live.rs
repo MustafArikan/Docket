@@ -92,7 +92,7 @@ impl Provider {
             None => Self {
                 id,
                 status: "available",
-                message: "Bağlı".into(),
+                message: "Connected".into(),
             },
         }
     }
@@ -110,7 +110,7 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
         .map(|dir| dir.join(SETTINGS_FILE))
-        .map_err(|_| "Bağlantı ayarları klasörü bulunamadı.".to_owned())
+        .map_err(|_| "Connection settings directory not found.".to_owned())
 }
 
 impl LiveProviders {
@@ -134,7 +134,7 @@ impl LiveProviders {
 impl Connection {
     fn open_code(&self) -> Result<OpenCode, String> {
         if self.settings.open_code_url.is_empty() {
-            return Err("Ayarlar’dan yerel OpenCode sunucu adresini gir.".into());
+            return Err("No local OpenCode server found.".into());
         }
         OpenCode::new(&self.settings.open_code_url)
     }
@@ -145,10 +145,10 @@ impl Connection {
 
     fn parse_open_code_id<'a>(&self, id: &'a str) -> Result<&'a str, String> {
         let Some((revision, raw)) = id.split_once(':') else {
-            return Err("Geçersiz OpenCode istek kimliği.".into());
+            return Err("Invalid OpenCode request ID.".into());
         };
         if revision.parse::<u64>() != Ok(self.revision) || raw.is_empty() {
-            return Err("OpenCode bağlantısı değişti. Paneli yenile.".into());
+            return Err("The OpenCode connection changed. Refresh the panel.".into());
         }
         Ok(raw)
     }
@@ -172,7 +172,7 @@ pub async fn set_live_provider_settings(
     if !settings.codex_socket.is_empty()
         && !std::path::Path::new(&settings.codex_socket).is_absolute()
     {
-        return Err("Codex soketi için tam dosya yolunu gir.".into());
+        return Err("Enter the full path of the Codex socket.".into());
     }
 
     let mut connection = state.connection.lock().await;
@@ -193,7 +193,7 @@ pub async fn set_live_provider_settings(
     fs::create_dir_all(path.parent().expect("app config file has a parent"))
         .and_then(|_| fs::write(&temporary, data))
         .and_then(|_| fs::rename(&temporary, &path))
-        .map_err(|_| "Sağlayıcı ayarları kaydedilemedi.".to_owned())?;
+        .map_err(|_| "Could not save provider settings.".to_owned())?;
     approvals::set_scope(next.settings.approval_scope);
     if next.settings.codex_socket != connection.settings.codex_socket {
         state.codex.disconnect().await;
@@ -258,7 +258,7 @@ fn add_hook_approvals(snapshot: &mut LiveSnapshot) {
         });
         let session_id = match session {
             Some(session) => {
-                session.message = Some("Onay bekliyor");
+                session.message = Some("Waiting for approval");
                 session.id.clone()
             }
             None => request.session_id,
@@ -301,13 +301,13 @@ fn idle_terminal_session(snapshot: &LiveSnapshot, id: &str) -> Result<u32, Strin
         .sessions
         .iter()
         .find(|session| session.id == id)
-        .ok_or_else(|| "Oturum artık açık değil.".to_owned())?;
-    if session.message != Some("Boşta") || snapshot.approvals.iter().any(|approval| approval.session_id == id) {
-        return Err("Oturum boşta değil. İş bitince yeniden dene.".into());
+        .ok_or_else(|| "The session is no longer open.".to_owned())?;
+    if session.message != Some("Idle") || snapshot.approvals.iter().any(|approval| approval.session_id == id) {
+        return Err("The session is busy. Try again when it finishes.".into());
     }
     session
         .pid
-        .ok_or_else(|| "Oturumun terminali bulunamadı. /compact komutunu kopyala.".to_owned())
+        .ok_or_else(|| "Session terminal not found. Copy the /compact command instead.".to_owned())
 }
 
 /// Types `/compact` + Enter into the agent's tmux pane, resolved again here: the UI never names a pane.
@@ -317,7 +317,7 @@ pub async fn send_compact_to_terminal(provider: String, id: String) -> Result<()
         "claude" => read_claude().await?,
         "grok" => read_grok().await?,
         "antigravity" => read_antigravity().await?,
-        _ => return Err("Bu sağlayıcı terminalden compact desteklemiyor.".into()),
+        _ => return Err("This provider does not support compact from the terminal.".into()),
     };
     let mut snapshot = LiveSnapshot {
         sessions,
@@ -326,7 +326,7 @@ pub async fn send_compact_to_terminal(provider: String, id: String) -> Result<()
     add_hook_approvals(&mut snapshot);
     let pid = idle_terminal_session(&snapshot, &id)?;
     let pane = terminal::find_pane(pid, &terminal::list_panes().await, terminal::parent_pid)
-        .ok_or_else(|| "Oturum bir tmux panelinde çalışmıyor. /compact komutunu kopyala.".to_owned())?;
+        .ok_or_else(|| "The session is not running in a tmux pane. Copy the /compact command instead.".to_owned())?;
     terminal::send_compact(&pane).await
 }
 
@@ -336,7 +336,7 @@ fn codex_session_id(connection: &str, thread: &str) -> String {
 
 fn parse_codex_session_id(id: &str) -> Result<(&str, &str), String> {
     id.split_once(':')
-        .ok_or_else(|| "Geçersiz Codex oturum kimliği.".to_owned())
+        .ok_or_else(|| "Invalid Codex session ID.".to_owned())
 }
 
 #[tauri::command]
@@ -350,7 +350,7 @@ pub async fn answer_live_approval(
     let accept = match decision.as_str() {
         "accept" => true,
         "decline" => false,
-        _ => return Err("Geçersiz onay kararı.".into()),
+        _ => return Err("Invalid approval decision.".into()),
     };
     match provider.as_str() {
         "codex" => state.codex.reply(&id, accept).await,
@@ -362,7 +362,7 @@ pub async fn answer_live_approval(
                 .await?
                 .into_iter()
                 .find(|approval| approval.id == request)
-                .ok_or_else(|| "Bu onay isteği artık beklemiyor.".to_owned())?;
+                .ok_or_else(|| "This approval request is no longer pending.".to_owned())?;
             let response = if accept {
                 PermissionReply::Once
             } else {
@@ -392,7 +392,7 @@ pub async fn compact_live_session(
                 .compact(connection.parse_open_code_id(&id)?)
                 .await
         }
-        _ => Err("Bu sağlayıcı compact desteklemiyor.".into()),
+        _ => Err("This provider does not support compact.".into()),
     }
 }
 
@@ -411,7 +411,7 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
     }
     let connection = snapshot
         .connection_id
-        .ok_or_else(|| "Codex bağlantısı yok.".to_owned())?;
+        .ok_or_else(|| "Not connected to Codex.".to_owned())?;
     let sessions = snapshot
         .sessions
         .into_iter()
@@ -429,12 +429,12 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
             message: session
                 .compact_status
                 .map(|status| match status {
-                    CompactStatus::Requested => "Compact sürüyor",
-                    CompactStatus::Completed => "Compact tamamlandı",
-                    CompactStatus::Failed => "Compact başarısız",
-                    CompactStatus::Unconfirmed => "Compact sonucu doğrulanamadı",
+                    CompactStatus::Requested => "Compacting",
+                    CompactStatus::Completed => "Compact finished",
+                    CompactStatus::Failed => "Compact failed",
+                    CompactStatus::Unconfirmed => "Compact result unconfirmed",
                 })
-                .or_else(|| (session.status == "idle").then_some("Boşta")),
+                .or_else(|| (session.status == "idle").then_some("Idle")),
         })
         .collect();
     let approvals = snapshot
@@ -445,9 +445,9 @@ async fn read_codex(codex: &CodexLive, settings: &Settings) -> Result<ProviderRo
             session_id: codex_session_id(&connection, &approval.thread_id),
             provider: "codex",
             title: if approval.kind == "command" {
-                "Komut onayı".into()
+                "Command approval".into()
             } else {
-                "Dosya değişikliği onayı".into()
+                "File change approval".into()
             },
             command: approval.command,
             reason: approval.reason,
@@ -485,21 +485,21 @@ async fn read_claude() -> Result<ProviderRows, String> {
 async fn read_cursor() -> Result<ProviderRows, String> {
     tokio::task::spawn_blocking(cursor::read_sessions)
         .await
-        .map_err(|_| "Cursor oturum bildirimi okunamadı.".to_owned())?
+        .map_err(|_| "Could not read Cursor session reports.".to_owned())?
         .map(|sessions| (sessions, Vec::new()))
 }
 
 async fn read_antigravity() -> Result<ProviderRows, String> {
     tokio::task::spawn_blocking(antigravity::read_sessions)
         .await
-        .map_err(|_| "Antigravity oturum bildirimi okunamadı.".to_owned())?
+        .map_err(|_| "Could not read Antigravity session reports.".to_owned())?
         .map(|sessions| (sessions, Vec::new()))
 }
 
 async fn read_grok() -> Result<ProviderRows, String> {
     tokio::task::spawn_blocking(grok::read_sessions)
         .await
-        .map_err(|_| "Grok oturumları okunamadı.".to_owned())?
+        .map_err(|_| "Could not read Grok sessions.".to_owned())?
         .map(|sessions| (sessions, Vec::new()))
 }
 
@@ -583,11 +583,11 @@ mod tests {
     fn terminal_compact_needs_an_idle_session_without_approvals() {
         let mut snapshot = LiveSnapshot {
             sessions: vec![
-                session("idle", Some("Boşta"), Some(10)),
-                session("busy", Some("Çalışıyor"), Some(11)),
+                session("idle", Some("Idle"), Some(10)),
+                session("busy", Some("Working"), Some(11)),
                 session("unknown", None, Some(12)),
-                session("asking", Some("Boşta"), Some(13)),
-                session("no-pid", Some("Boşta"), None),
+                session("asking", Some("Idle"), Some(13)),
+                session("no-pid", Some("Idle"), None),
             ],
             ..LiveSnapshot::default()
         };
@@ -606,12 +606,12 @@ mod tests {
         for id in ["busy", "unknown", "asking"] {
             assert_eq!(
                 idle_terminal_session(&snapshot, id),
-                Err("Oturum boşta değil. İş bitince yeniden dene.".into()),
+                Err("The session is busy. Try again when it finishes.".into()),
                 "{id}"
             );
         }
         assert!(idle_terminal_session(&snapshot, "no-pid").is_err());
-        assert_eq!(idle_terminal_session(&snapshot, "gone"), Err("Oturum artık açık değil.".into()));
+        assert_eq!(idle_terminal_session(&snapshot, "gone"), Err("The session is no longer open.".into()));
         assert!(serde_json::to_string(&snapshot.sessions[0]).unwrap().contains(r#""terminalCompact":true"#));
         assert!(!serde_json::to_string(&snapshot.sessions[0]).unwrap().contains("pid"));
     }

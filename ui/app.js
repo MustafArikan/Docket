@@ -89,7 +89,7 @@ import { bindLiveProviders } from './live.js';
     state.palette = palette;
     applyAppearance();
     try { localStorage.setItem('docket.palette', palette); }
-    catch { showToast('Palet kaydedilemedi · bu oturumda uygulanıyor'); }
+    catch { showToast('Could not save the palette · applied for this session only'); }
   }
 
   for (const [key, button] of [['opaque', settingsOpaque], ['light', settingsLight]]) {
@@ -97,7 +97,7 @@ import { bindLiveProviders } from './live.js';
       state[key] = !state[key];
       applyAppearance();
       try { localStorage.setItem('docket.' + key, String(state[key])); }
-      catch { showToast('Tercih kaydedilemedi · bu oturumda uygulanıyor'); }
+      catch { showToast('Could not save the preference · applied for this session only'); }
     });
   }
   paletteButtons.forEach((button) => {
@@ -122,38 +122,38 @@ import { bindLiveProviders } from './live.js';
       values: [0.18, 0.14, 0.11, 0.09, 0.12, 0.21, 0.38, 0.57, 0.72, 0.84, 0.93, 0.76, 0.65, 0.81, 1.04, 0.96, 0.78, 0.69, 0.55, 0.44, 0.36, 0.31, 0.27, 0.35],
       labels: ["00", "06", "12", "18", "24"],
       labelMode: "hour",
-      labelPrefix: "son 24s",
+      labelPrefix: "last 24h",
       delta: "18",
       deltaDir: "up",
-      deltaNote: "düne göre"
+      deltaNote: "vs yesterday"
     },
-    "7g": {
+    "7d": {
       values: [8.2, 7.4, 9.1, 6.8, 11.2, 12.4, 12.9],
-      labels: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
+      labels: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
       labelMode: "day",
-      labelPrefix: "son 7g",
+      labelPrefix: "last 7d",
       delta: "7",
       deltaDir: "up",
-      deltaNote: "geçen haftaya"
+      deltaNote: "vs last week"
     },
-    "30g": {
+    "30d": {
       values: Array.from({ length: 30 }, (_, i) => 7.2 + 2.8 * Math.abs(Math.sin(i * 1.57))),
       labels: ["1", "8", "15", "22", "30"],
       labelMode: "date",
-      labelPrefix: "son 30g",
+      labelPrefix: "last 30d",
       delta: "4",
       deltaDir: "down",
-      deltaNote: "önceki 30g"
+      deltaNote: "vs prior 30d"
     }
   };
 
   function formatMillion(value) {
-    return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(value) + "M";
+    return new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(value) + "M";
   }
 
   function formatSegment(value) {
     if (value < 1) return Math.round(value * 1000) + "k";
-    return new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 }).format(value) + "M";
+    return new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(value) + "M";
   }
 
   function makeSamples(values) {
@@ -177,9 +177,9 @@ import { bindLiveProviders } from './live.js';
       return String(index).padStart(2, "0") + ":00";
     }
     if (dataset.labelMode === "day") {
-      return dataset.labels[index] || "gün";
+      return dataset.labels[index] || "day";
     }
-    return (index + 1) + " Kas";
+    return (index + 1) + " Nov";
   }
 
   function renderChart() {
@@ -191,7 +191,7 @@ import { bindLiveProviders } from './live.js';
     chart.dataset.range = state.range;
     chart.setAttribute(
       "aria-label",
-      `${dataset.labelPrefix} token kullanımı, toplam ${formatMillion(total)}. Giriş, çıkış ve reasoning katmanları.`
+      `Token usage, ${dataset.labelPrefix}, ${formatMillion(total)} in total. Input, output and reasoning layers.`
     );
 
     chart.innerHTML = samples.map((sample, index) => {
@@ -210,11 +210,11 @@ import { bindLiveProviders } from './live.js';
     }).join("");
 
     chartTotal.textContent = formatMillion(total);
-    chartTotalLabel.textContent = "token · " + dataset.labelPrefix;
+    chartTotalLabel.textContent = "tokens · " + dataset.labelPrefix;
     const arrow = dataset.deltaDir === "down" ? "i-arrow-down" : "i-arrow-up";
     chartDelta.innerHTML = `
       <svg class="icon"><use href="#${arrow}"></use></svg>
-      <span>%${dataset.delta}</span>
+      <span>${dataset.delta}%</span>
       <span class="delta-note">${dataset.deltaNote}</span>
     `;
 
@@ -261,10 +261,10 @@ import { bindLiveProviders } from './live.js';
     chartTip.hidden = true;
   }
 
-  const countFormat = new Intl.NumberFormat("tr-TR");
-  const hourFormat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
-  const dayFormat = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const dateTimeFormat = new Intl.DateTimeFormat("tr-TR", {
+  const countFormat = new Intl.NumberFormat("en-GB");
+  const hourFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
   });
   let lastUsage;
@@ -281,15 +281,15 @@ import { bindLiveProviders } from './live.js';
   const agentNames = { codex: "Codex", claude: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", opencode: "OpenCode", grok: "Grok" };
   // Why a provider has no numbers; unknown values are never shown as 0.
   const agentEmpty = {
-    codex: "Limit verisi yok · Codex kotası okunamadı",
-    claude: "Limit verisi yok · statusLine bekleniyor",
-    cursor: "Limit verisi yok · Cursor sunmuyor",
-    antigravity: "Limit verisi yok · agy usage okunamadı",
-    opencode: "Kendi limiti yok · sağlayıcınınkini kullanır",
-    grok: "Limit verisi yok · grok usage okunamadı"
+    codex: "No limit data · could not read Codex quota",
+    claude: "No limit data · waiting for statusLine",
+    cursor: "No limit data · Cursor does not expose it",
+    antigravity: "No limit data · could not read agy usage",
+    opencode: "No limit of its own · uses your provider's",
+    grok: "No limit data · could not read grok usage"
   };
-  // Grok has one plan-wide window (`period`); its 5-hour/weekly slot is `none`.
-  const windowNames = { fiveHour: ["5s", "5 saatlik"], weekly: ["hafta", "Haftalık"], period: ["dönem", "Dönemlik"], none: ["5s/hafta", "5 saatlik ve haftalık"] };
+  // Grok and the free Codex plan have one plan-wide window (`period`); its 5-hour/weekly slot is `none`.
+  const windowNames = { fiveHour: ["5h", "5-hour"], weekly: ["week", "Weekly"], period: ["period", "Plan period"], none: ["5h/week", "5-hour and weekly"] };
   let lastAgents;
 
   function formatReset(seconds) {
@@ -310,7 +310,7 @@ import { bindLiveProviders } from './live.js';
     $(".limit-label", cell).textContent = short;
     if (!window) {
       // Antigravity documents only a weekly bucket; elsewhere a missing window means no reading yet.
-      const none = (agent.id === "antigravity" && key === "fiveHour") || key === "none" ? "pencere yok" : "veri yok";
+      const none = (agent.id === "antigravity" && key === "fiveHour") || key === "none" ? "no window" : "no data";
       cell.classList.add("is-empty");
       $("strong", cell).textContent = "—";
       $(".limit-foot", cell).textContent = none;
@@ -319,34 +319,27 @@ import { bindLiveProviders } from './live.js';
     }
     const remaining = Math.round(Math.max(0, Math.min(100, 100 - window.usedPercent)));
     const reset = window.resetsAt == null ? null : formatReset(window.resetsAt);
-    $("strong", cell).textContent = `%${remaining}`;
+    $("strong", cell).textContent = `${remaining}%`;
     $(".meter span", cell).style.width = `${remaining}%`;
     if (window.stale) {
       cell.classList.add("is-stale");
-      $(".limit-foot", cell).textContent = "eski veri";
-      if (reset) $(".limit-foot", cell).title = `${reset} itibarıyla sıfırlandı`;
-      cell.setAttribute("aria-label", `${long} limit: son okumada yüzde ${remaining} kalmıştı; pencere sıfırlandı, güncel değil`);
+      $(".limit-foot", cell).textContent = "stale";
+      if (reset) $(".limit-foot", cell).title = `Reset at ${reset}`;
+      cell.setAttribute("aria-label", `${long} limit: ${remaining} percent was left at the last reading; the window has reset since, so this is out of date`);
     } else {
       if (remaining <= 20) cell.classList.add("is-low");
-      $(".limit-foot", cell).textContent = reset ?? "sıfırlanma ?";
-      if (reset) $(".limit-foot", cell).title = `Sıfırlanma ${reset}`;
-      cell.setAttribute("aria-label", `${long} limit: yüzde ${remaining} kaldı${reset ? `, sıfırlanma ${reset}` : ""}`);
+      $(".limit-foot", cell).textContent = reset ?? "reset ?";
+      if (reset) $(".limit-foot", cell).title = `Resets ${reset}`;
+      cell.setAttribute("aria-label", `${long} limit: ${remaining} percent left${reset ? `, resets ${reset}` : ""}`);
     }
     return cell;
   }
 
-  // Turkish locative suffix for a clock time, as read aloud ("14:30'da", "09:05'te", "14:00'te").
-  function atSuffix(seconds) {
-    const date = new Date(seconds * 1000);
-    const n = date.getMinutes() || date.getHours() % 12 || 12;
-    return n % 10 ? ["", "de", "de", "te", "te", "te", "da", "de", "de", "da"][n % 10] : { 10: "da", 20: "de", 30: "da", 40: "ta", 50: "de" }[n];
-  }
-
   // OpenCode Zen free tier publishes no size or window, so only local facts and never a percentage.
   function freeLimitText(free) {
-    if (free.blockedUntil) return `Ücretsiz limit doldu · ${formatReset(free.blockedUntil)}'${atSuffix(free.blockedUntil)} açılır`;
-    const hit = free.lastHitAt ? ` · son takılma ${dayFormat.format(free.lastHitAt * 1000)}` : "";
-    return `Zen free · limit yayınlanmamış · bugün ${countFormat.format(free.todayRequests)} istek, ${countFormat.format(free.todayTokens)} token${hit}`;
+    if (free.blockedUntil) return `Free limit reached · reopens ${formatReset(free.blockedUntil)}`;
+    const hit = free.lastHitAt ? ` · last hit${dayFormat.format(free.lastHitAt * 1000)}` : "";
+    return `Zen free · no published limit · today ${countFormat.format(free.todayRequests)} requests, ${countFormat.format(free.todayTokens)} tokens${hit}`;
   }
 
   function renderAgentLimits(agents) {
@@ -358,10 +351,10 @@ import { bindLiveProviders } from './live.js';
       row.innerHTML = `<span class="limit-agent"><svg class="icon" aria-hidden="true"><use></use></svg><span></span></span>`;
       $("use", row).setAttribute("href", `#i-${agent.id}`);
       $(".limit-agent span", row).textContent = agentNames[agent.id];
-      if (agent.period) {
-        row.append(limitCell(agent, "period"), limitCell(agent, "none"));
-      } else if (agent.fiveHour || agent.weekly) {
+      if (agent.fiveHour || agent.weekly) {
         row.append(limitCell(agent, "fiveHour"), limitCell(agent, "weekly"));
+      } else if (agent.period) {
+        row.append(limitCell(agent, "period"), limitCell(agent, "none"));
       } else {
         const empty = document.createElement("p");
         empty.className = "limit-empty";
@@ -380,7 +373,7 @@ import { bindLiveProviders } from './live.js';
     const getModels = ({models}) => models ?? {};
     const models = [...new Set(data.flatMap(point => Object.keys(getModels(point))))].sort();
     const options = [
-      new Option("Tüm modeller", ""),
+      new Option("All models", ""),
       ...models.map(model => new Option(model, `model:${model}`))
     ];
     const selection = chartModel.value;
@@ -402,8 +395,8 @@ import { bindLiveProviders } from './live.js';
     const max = Math.max(1, ...counts);
     const total = countFormat.format(counts.reduce((sum, count) => sum + count, 0));
     chartTotal.textContent = total;
-    chartTotalLabel.textContent = "kayıtlı token · son 24 saat";
-    chart.setAttribute("aria-label", `${chartModel.selectedOptions[0].text}: son 24 saatte kaydedilen ${total} token. ${counts.length} saatte veri var.`);
+    chartTotalLabel.textContent = "recorded tokens · last 24 hours";
+    chart.setAttribute("aria-label", `${chartModel.selectedOptions[0].text}: ${total} tokens recorded in the last 24 hours. ${counts.length} hours have data.`);
     chart.replaceChildren(...points.map(({timestamp, tokens}, index) => {
       const bar = document.createElement("span");
       bar.className = tokens == null ? "bar is-missing" : "bar";
@@ -414,8 +407,8 @@ import { bindLiveProviders } from './live.js';
         ? Object.entries(hourModels).sort(([, a], [, b]) => b - a)
         : [[model, tokens]];
       bar._usageTip = {
-        title: `${dateTimeFormat.format(timestamp * 1000)} · ${tokens == null ? "Veri yok" : countFormat.format(tokens) + " token"}`,
-        models: breakdown.map(([name, count]) => `${name} · ${countFormat.format(count)} token`)
+        title: `${dateTimeFormat.format(timestamp * 1000)} · ${tokens == null ? "No data" : countFormat.format(tokens) + " tokens"}`,
+        models: breakdown.map(([name, count]) => `${name} · ${countFormat.format(count)} tokens`)
       };
       return bar;
     }));
@@ -469,10 +462,10 @@ import { bindLiveProviders } from './live.js';
 
   function updateClock() {
     const now = new Date();
-    const day = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short" })
+    const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
       .format(now)
       .replace(/\./g, "");
-    const time = now.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    const time = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     clockEls.forEach((el) => {
       el.textContent = el.classList.contains("clock") ? `${day} · ${time}` : time;
       el.dateTime = now.toISOString();
@@ -482,8 +475,8 @@ import { bindLiveProviders } from './live.js';
   function updateDecisionCount() {
     const count = $$(".decision:not(.is-resolved)", decisionList).length;
     const sessionCount = $$(".session").length;
-    decisionCount.textContent = count ? `${count} bekliyor` : "temiz";
-    sessionMeta.textContent = count ? `${sessionCount} açık · ${count} karar` : `${sessionCount} açık`;
+    decisionCount.textContent = count ? `${count} pending` : "clear";
+    sessionMeta.textContent = count ? `${sessionCount} open · ${count} decisions` : `${sessionCount} open`;
   }
 
   function updateSessionContext(sessionId, value, stateLabel) {
@@ -498,11 +491,11 @@ import { bindLiveProviders } from './live.js';
     number.textContent = value + "%";
     number.classList.toggle("is-high", value >= 80);
     const ctx = $(".ctx", row);
-    if (ctx) ctx.setAttribute("aria-label", `Bağlam yüzde ${value} dolu`);
+    if (ctx) ctx.setAttribute("aria-label", `Context ${value} percent full`);
     if (stateEl) {
       stateEl.textContent = stateLabel || stateEl.textContent;
-      stateEl.classList.toggle("state-live", stateLabel === "çalışıyor");
-      stateEl.classList.toggle("state-warn", stateLabel === "bekliyor");
+      stateEl.classList.toggle("state-live", stateLabel === "working");
+      stateEl.classList.toggle("state-warn", stateLabel === "waiting");
     }
   }
 
@@ -516,29 +509,29 @@ import { bindLiveProviders } from './live.js';
 
     if (rejected) {
       decision.classList.add("is-resolved");
-      if (copy) copy.textContent = "Compact reddedildi · sonra sorulacak";
-      if (chip) chip.textContent = "%87";
+      if (copy) copy.textContent = "Compact declined · will ask again later";
+      if (chip) chip.textContent = "87%";
       if (actions) actions.hidden = true;
       updateDecisionCount();
-      showToast("Compact reddedildi · oturum olduğu gibi kalıyor");
+      showToast("Compact declined · session left as is");
       return;
     }
 
     $$("button", actions).forEach((button) => { button.disabled = true; });
     const primary = $('[data-action="compact"]', actions);
-    if (primary) primary.textContent = "Compact ediliyor…";
+    if (primary) primary.textContent = "Compacting…";
 
     setTimeout(() => {
       decision.classList.add("is-resolved");
-      if (copy) copy.textContent = "Örnek compact tamam · bağlam %31";
-      if (context) context.textContent = "51k / 163k token · eşik altı";
-      if (chip) chip.textContent = "%31";
+      if (copy) copy.textContent = "Demo compact done · context 31%";
+      if (context) context.textContent = "51k / 163k tokens · below threshold";
+      if (chip) chip.textContent = "31%";
       if (actions) actions.hidden = true;
       const flag = $('[data-session="oc-build"] .session-flag');
       if (flag) flag.remove();
-      updateSessionContext("oc-build", 31, "çalışıyor");
+      updateSessionContext("oc-build", 31, "working");
       updateDecisionCount();
-      showToast("OpenCode compact edildi · bağlam %87 → %31");
+      showToast("OpenCode compacted · context 87% → 31%");
     }, 950);
   }
 
@@ -639,17 +632,17 @@ import { bindLiveProviders } from './live.js';
           refreshProviders()
         ]);
         if (Array.isArray(snapshot?.agents)) lastAgents = snapshot.agents;
-        $("#quotaStatus").textContent = !snapshot ? "Limitler alınamadı · son bilinen değerler gösteriliyor."
-          : lastAgents.length ? "" : "Bu makinede kodlama ajanı bulunamadı.";
+        $("#quotaStatus").textContent = !snapshot ? "Could not read limits · showing the last known values."
+          : lastAgents.length ? "" : "No coding agents found on this machine.";
         lastUsage = updateSource(snapshot?.usage, lastUsage, $("#usageStatus"),
-          "Saatlik kullanım kaydı alınamadı.", "Bazı kullanım kayıtları doğrulanamadı.");
+          "Could not read hourly usage.", "Some usage records could not be verified.");
         renderAgentLimits(lastAgents ?? []);
         renderUsageChart();
         if (notify) showToast(snapshot?.quota?.data || snapshot?.usage?.data
-          ? "Kullanım verisi güncellendi" : "Kullanım verisi alınamadı");
+          ? "Usage data updated" : "Could not read usage data");
       } else {
         await new Promise(resolve => window.setTimeout(resolve, 550));
-        if (notify) showToast("Örnek görünüm yenilendi · canlı kaynak bağlı değil");
+        if (notify) showToast("Demo refreshed · no live source connected");
       }
     } finally {
       refreshButton.classList.remove("is-spinning");
@@ -674,7 +667,7 @@ import { bindLiveProviders } from './live.js';
     pinButton.addEventListener("click", () => {
       const pinned = pinButton.getAttribute("aria-pressed") === "true";
       pinButton.setAttribute("aria-pressed", String(!pinned));
-      showToast("Örnek görünüm · sabitleme masaüstü uygulamasında çalışır");
+      showToast("Demo view · pinning works in the desktop app");
     });
   }
 
@@ -689,13 +682,13 @@ import { bindLiveProviders } from './live.js';
   settingsChart.addEventListener("click", () => {
     state.chartOpen = !state.chartOpen;
     applyChartState();
-    showToast(state.chartOpen ? "Token grafiği açıldı" : "Token grafiği gizlendi");
+    showToast(state.chartOpen ? "Token chart shown" : "Token chart hidden");
   });
 
   settingsCache.addEventListener("click", () => {
     state.cache = !state.cache;
     applyCacheState();
-    showToast(state.cache ? "Cache tokenları grafiğe eklendi" : "Cache tokenları gizlendi");
+    showToast(state.cache ? "Cache tokens added to the chart" : "Cache tokens hidden");
   });
 
   // Decisions
@@ -704,7 +697,7 @@ import { bindLiveProviders } from './live.js';
 
   $$('[data-action="approve-once"], [data-action="approve-always"], [data-action="reject-approval"]').forEach((button) => {
     button.addEventListener("click", () => {
-      showToast("Codex köprüsü bağlı değil · önce Codex adapter'ını bağla");
+      showToast("Demo view · approvals work in the desktop app");
     });
   });
 
@@ -762,16 +755,16 @@ import { bindLiveProviders } from './live.js';
     const action = item.dataset.menuAction;
     if (action === "compact") {
       if (activeMenuSession.agent === "OpenCode") {
-        showToast(`Compact isteği · ${activeMenuSession.agent} ${activeMenuSession.name} (temsili)`);
+        showToast(`Compact requested · ${activeMenuSession.agent} ${activeMenuSession.name} (demo)`);
       } else {
-        showToast(`${activeMenuSession.agent} köprüsü gerekli · compact gönderilemedi`);
+        showToast(`${activeMenuSession.agent} is not connected · compact not sent`);
       }
     }
     if (action === "stop") {
-      if (activeMenuSession.state === "çalışıyor") {
-        showToast(`Durdurma isteği · ${activeMenuSession.agent} ${activeMenuSession.name} (temsili)`);
+      if (activeMenuSession.state === "working") {
+        showToast(`Stop requested · ${activeMenuSession.agent} ${activeMenuSession.name} (demo)`);
       } else {
-        showToast("Oturum zaten boşta");
+        showToast("Session is already idle");
       }
     }
     closeRowMenu(true);

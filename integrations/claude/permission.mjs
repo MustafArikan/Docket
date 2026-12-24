@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code PermissionRequest hook: asks Docket "İzin ver / Reddet". Prints nothing (Claude's own
+// Claude Code PermissionRequest hook: asks Docket "Allow / Decline". Prints nothing (Claude's own
 // prompt applies) when Docket is closed, on timeout, or on any error.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,7 +29,7 @@ export async function decide(payload, options) {
   return {
     hookSpecificOutput: {
       hookEventName: "PermissionRequest",
-      decision: behavior === "allow" ? { behavior } : { behavior, message: "Docket'ten reddedildi." },
+      decision: behavior === "allow" ? { behavior } : { behavior, message: "Declined in Docket." },
     },
   };
 }

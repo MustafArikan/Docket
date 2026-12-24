@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [{
       "label": "main",
-      "title": "Docket — ajan kontrol paneli",
+      "title": "Docket — agent control panel",
       "url": "index.html?embed=1",
       "width": 416,
       "height": 760,
@@ -37,7 +37,7 @@
     "shortDescription": "Docket — desktop control panel for coding agents",
     "category": "Utility",
     "windows": {
-      "nsis": { "displayLanguageSelector": true, "languages": ["Turkish", "English"] }
+      "nsis": { "languages": ["English"] }
     }
   }
 }
